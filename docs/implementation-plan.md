@@ -2,7 +2,7 @@
 
 ## 1. Delivery Strategy & Milestones
 
-Work is decomposed into **18 bounded, independently verifiable tasks** across 5 milestones (`M0`–`M4`). Every task is sized so an autonomous coding agent (OpenCode or Codex) can complete implementation, unit/integration testing, formatting, and linting in **30–120 minutes** within a single focused pull request.
+Work is decomposed into **25 bounded, independently verifiable tasks** across 6 milestones (`M0`–`M5`). Every task is sized so an autonomous coding agent (OpenCode or Codex) can complete implementation, unit/integration testing, formatting, and linting in **30–120 minutes** within a single focused pull request.
 
 | Milestone | Name | Objective | Issues |
 |---|---|---|---|
@@ -11,6 +11,7 @@ Work is decomposed into **18 bounded, independently verifiable tasks** across 5 
 | **M2** | **Performance** | Build Criterion benchmark suite, evaluate & implement parallel directory traversal (`jwalk`/`rayon`), and enforce sequential-parallel equivalence via property tests. | `DG-011` – `DG-013` |
 | **M3** | **Desktop MVP** | Deliver Tauri 2 desktop application sharing `diskgoblin-core`, with interactive `d3-hierarchy` treemap, drill-down breadcrumbs, and top lists. | `DG-014` – `DG-016` |
 | **M4** | **Factory Evaluation** | Implement automated telemetry/metrics aggregator and conduct controlled comparative experiments across agents/models. | `DG-017` – `DG-018` |
+| **M5** | **Storage Accuracy & Intelligence** | Eliminate virtual mount double-counting (`DeviceFS`), establish APFS allocated-vs-reclaimable semantics, build the deterministic read-only classification engine + classifiers, and deliver a human-approved insights dashboard. | `DG-019` – `DG-025` (`#44`–`#50`) |
 
 ---
 
@@ -101,6 +102,54 @@ Tasks are scheduled strictly by DAG wave (an issue is eligible for dispatch **on
 - **Wave 8+ (After `DG-010` merges — Milestone Parallelism):**
   - **Milestone `M2` (`DG-011` → `DG-012` → `DG-013`)** and **Milestone `M3` (`DG-014` → `DG-015` → `DG-016`)** can execute concurrently in separate worktrees.
 
+### Milestone `M5` Execution Waves (`DG-019` – `DG-025`, GitHub `#44`–`#50`)
+
+> **Historical Numbering Note:** Uncatalogued UI polish PRs `#40` (`feat/DG-019-unified-ui-modes`) and `#41` (`feat/DG-020-dark-redesign`) predated Milestone `M5`. GitHub issues `#44`–`#50` are the canonical `DG-019`–`DG-025` specs and use distinct branch slugs to avoid Git branch collisions.
+
+```mermaid
+flowchart TD
+    subgraph M5W1["M5 Wave 1 — Independent Parallel Workstreams"]
+        DG019["DG-019 (#44): Mount-Aware Scans"]
+        DG020["DG-020 (#45): APFS Allocated vs Reclaimable Study"]
+    end
+    subgraph M5W2["M5 Wave 2 — Storage Intelligence Foundation"]
+        DG021["DG-021 (#46): Classification Engine + 3 Cache Rules"]
+    end
+    subgraph M5W3["M5 Wave 3 — Parallel Classifiers + Dashboard HITL Gate"]
+        DG022["DG-022 (#47): Orphaned App Support (Claude VM)"]
+        DG023["DG-023 (#48): Xcode Simulators & Dev Storage"]
+        DG024["DG-024 (#49): Local AI Models"]
+        HITL["HITL Gate: DG-025 Bounded UI Proposal"]
+    end
+    subgraph M5W4["M5 Wave 4 — Post-Approval UI"]
+        DG025["DG-025 (#50): Storage Insights Dashboard"]
+    end
+
+    DG019 --> DG021
+    DG020 -. "terminology & caveats" .-> DG021
+    DG021 --> DG022
+    DG021 --> DG023
+    DG021 --> DG024
+    DG021 --> HITL
+    HITL --> DG025
+    DG022 -. "enriches" .-> DG025
+    DG023 -. "enriches" .-> DG025
+    DG024 -. "enriches" .-> DG025
+```
+
+- **M5 Wave 1 (Parallel — Zero File Overlap — Ready Immediately):**
+  - **Worktree A:** `DG-019` (`#44`, `fix/DG-019-mount-aware-scans`) — Mount discovery, virtual mount exclusion, CLI/JSON/desktop exclusion reporting.
+  - **Worktree B:** `DG-020` (`#45`, `research/DG-020-apfs-reclaimable-semantics`) — APFS accounting study under `docs/experiments/`, proposed ADR draft, optional `#[ignore]` synthetic APFS diagnostic test.
+- **M5 Wave 2 (Foundation Gate — After `DG-019` merges; incorporates `DG-020` terminology if merged):**
+  - `DG-021` (`#46`, `feat/DG-021-storage-classification-engine`) — Frozen `diskgoblin-core::insights` contracts (`ADR-008`), streaming `InsightCollector`, 3 initial cache rules, generic CLI/JSON/desktop inspector integration.
+- **M5 Wave 3 (3-Way Parallel Classifiers + HITL Design Gate — After `DG-021` merges):**
+  - **Worktree A:** `DG-022` (`#47`, `feat/DG-022-orphaned-app-support`) — `insights/rules/orphaned_apps.rs` + `insights/app_presence.rs`.
+  - **Worktree B:** `DG-023` (`#48`, `feat/DG-023-xcode-simulator-insights`) — `insights/rules/developer.rs` + `insights/plist.rs`.
+  - **Worktree C:** `DG-024` (`#49`, `feat/DG-024-local-ai-model-insights`) — `insights/rules/ai_models.rs`.
+  - **Architect / HITL:** Deliver bounded UI design proposal with synthetic findings for `DG-025` (`#50`) and obtain explicit human approval before removing `status:blocked` / `agent:escalated`.
+- **M5 Wave 4 (After `DG-021` merge + Explicit Human Design Approval):**
+  - `DG-025` (`#50`, `feat/DG-025-storage-insights-dashboard`) — Implement approved dashboard in `apps/diskgoblin-desktop`.
+
 ---
 
 ## 3. Master Backlog Table
@@ -125,6 +174,13 @@ Tasks are scheduled strictly by DAG wave (an issue is eligible for dispatch **on
 | **DG-016** | Add desktop top-items table, error drawer, and Vitest UI component tests | M3 | feature | P2 | M (60–90m) | Low | `DG-015` | [DG-016](backlog/DG-016-desktop-tables-and-tests.md) |
 | **DG-017** | Implement software factory run-log schema, validator, and metrics summary tool | M4 | experiment | P1 | M (45–75m) | Low | `DG-001` | [DG-017](backlog/DG-017-factory-telemetry-tooling.md) |
 | **DG-018** | Execute paired model/harness comparison study on benchmark tasks and publish findings | M4 | experiment | P2 | L (90–120m) | Med | `DG-013`, `DG-017` | [DG-018](backlog/DG-018-factory-comparative-study.md) |
+| **DG-019** | Prevent virtual filesystem double counting with mount-aware scans (`#44`) | M5 | bug | P1 | L (75–120m) | High | None | [DG-019](backlog/DG-019-mount-aware-scans.md) |
+| **DG-020** | Investigate APFS allocated versus reclaimable storage semantics (`#45`) | M5 | research | P1 | M (60–90m) | Med | None | [DG-020](backlog/DG-020-apfs-reclaimable-semantics.md) |
+| **DG-021** | Introduce deterministic storage classification with cache recommendations (`#46`) | M5 | feature | P1 | L (90–120m) | Med | `DG-019` (`#44`) | [DG-021](backlog/DG-021-storage-classification-engine.md) |
+| **DG-022** | Identify potentially orphaned application support data (`#47`) | M5 | feature | P2 | M (60–90m) | Med | `DG-021` (`#46`) | [DG-022](backlog/DG-022-orphaned-app-support-insights.md) |
+| **DG-023** | Explain Xcode simulator and developer environment storage (`#48`) | M5 | feature | P2 | L (75–105m) | Med | `DG-021` (`#46`), `DG-019` (`#44`) | [DG-023](backlog/DG-023-xcode-simulator-dev-insights.md) |
+| **DG-024** | Identify downloaded local AI models and inference assets (`#49`) | M5 | feature | P2 | M (60–90m) | Med | `DG-021` (`#46`) | [DG-024](backlog/DG-024-local-ai-model-insights.md) |
+| **DG-025** | Design and implement an actionable storage insights dashboard (`#50`) | M5 | feature | P2 | L (90–120m) | Med | `DG-021` (`#46`) + HITL Design Approval | [DG-025](backlog/DG-025-storage-insights-dashboard.md) |
 
 ---
 

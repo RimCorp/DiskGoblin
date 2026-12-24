@@ -27,17 +27,31 @@ diskgoblin/
 │   │   ├── Cargo.toml
 │   │   ├── src/
 │   │   │   ├── lib.rs              # Public API surface & re-exports
-│   │   │   ├── config.rs           # ScanOptions, SizeMetric, ThreadMode
+│   │   │   ├── config.rs           # ScanOptions, SizeMetric, MountPolicy
 │   │   │   ├── model.rs            # DirNode, FileEntry, ScanReport, ScanStats, EntryKind
 │   │   │   ├── error.rs            # ScanError, ScanErrorKind, FatalScanError
 │   │   │   ├── platform.rs         # OS metadata extraction (blocks, dev, ino, nlink)
+│   │   │   ├── mounts.rs           # DG-019: Injectable MountProvider, MountInfo, virtual mount classification
 │   │   │   ├── cancel.rs           # CancelToken & ProgressSink trait
 │   │   │   ├── scanner/
-│   │   │   │   ├── mod.rs          # Scanner facade & strategy dispatch
-│   │   │   │   ├── sequential.rs   # M1 deterministic single-threaded scanner (walkdir/std::fs)
-│   │   │   │   └── parallel.rs     # M2 parallel scanner (jwalk/rayon) verified against sequential
-│   │   │   ├── aggregator.rs       # Bottom-up directory rollups, top-K heaps, hardlink dedup
-│   │   │   └── format.rs           # Human-readable size formatting (IEC/SI) & JSON schema wrapper
+│   │   │   │   ├── mod.rs          # Scanner facade & TraversalEvent (including ExcludedMount)
+│   │   │   │   ├── sequential.rs   # M1 deterministic single-threaded scanner (std::fs)
+│   │   │   │   └── parallel.rs     # M2 parallel scanner (rayon) verified against sequential
+│   │   │   ├── aggregator.rs       # Bottom-up directory rollups, top-K heaps, hardlink dedup, InsightCollector hook
+│   │   │   ├── insights/           # DG-021..DG-024: Deterministic read-only storage intelligence engine
+│   │   │   │   ├── mod.rs          # RuleRegistry, InsightCollector, precedence & non-overlapping resolution
+│   │   │   │   ├── model.rs        # StorageFinding, FindingCategory, FindingConfidence, ReclaimabilityKind
+│   │   │   │   ├── context.rs      # ClassificationContext, anchored path matching, bounded file reads, AppPresenceProvider
+│   │   │   │   ├── app_presence.rs # DG-022: Read-only standard application location probe
+│   │   │   │   ├── plist.rs        # DG-023: Zero-dependency bounded XML plist metadata reader
+│   │   │   │   └── rules/
+│   │   │   │       ├── mod.rs      # StorageRule trait & central rule registry
+│   │   │   │       ├── caches.rs       # DG-021: Raspberry Pi Imager, GoogleUpdater, Sparkle
+│   │   │   │       ├── orphaned_apps.rs# DG-022: Claude Desktop/Cowork VM bundles
+│   │   │   │       ├── developer.rs    # DG-023: CoreSimulator, runtimes, DerivedData
+│   │   │   │       └── ai_models.rs    # DG-024: Superwhisper, Ollama, LM Studio, Hugging Face
+│   │   │   ├── format.rs           # Human-readable size formatting (IEC/SI) & JSON schema wrapper
+│   │   │   └── factory_metrics.rs  # Software-factory run-log schema & summary metrics
 │   │   ├── tests/                  # Integration & property tests using synthetic fixtures
 │   │   └── benches/                # Criterion benchmarks (added in M2)
 │   └── diskgoblin-cli/             # Binary crate (`diskgoblin` binary)
@@ -46,21 +60,23 @@ diskgoblin/
 │       │   ├── main.rs             # CLI entrypoint, SIGINT setup, exit code mapping
 │       │   ├── args.rs             # Clap derive CLI definition & validation
 │       │   ├── progress.rs         # Throttled stderr TTY progress renderer
-│       │   └── render.rs           # Human terminal table renderer & JSON stdout writer
+│       │   ├── render.rs           # Human terminal table renderer, exclusions/insights & JSON stdout writer
+│       │   └── ui_server.rs        # Dependency-free localhost HTTP bridge for visual UI (`--ui`)
 │       └── tests/
 │           └── cli_integration.rs  # End-to-end binary execution tests
 ├── apps/
-│   └── diskgoblin-desktop/         # Added in M3: Tauri 2 + React + TypeScript + Vite
+│   └── diskgoblin-desktop/         # Tauri 2 + native macOS WKWebView bundle + React + TypeScript + Vite
 ├── docs/
 │   ├── product-spec.md
 │   ├── architecture.md
 │   ├── implementation-plan.md
 │   ├── testing-strategy.md
 │   ├── factory-design.md
-│   ├── decisions/                  # Architecture Decision Records (ADR-001 .. ADR-006)
+│   ├── decisions/                  # Architecture Decision Records (ADR-001 .. ADR-008)
+│   ├── design/                     # UI design specifications (e.g., dark-redesign-plan.md)
 │   ├── experiments/
 │   │   └── experiment-plan.md
-│   └── backlog/                    # Agent-ready GitHub issue drafts
+│   └── backlog/                    # Agent-ready GitHub issue specs (DG-001 .. DG-025)
 └── .github/
     └── workflows/
         └── ci.yml                  # fmt, clippy, test on macOS & Ubuntu
@@ -73,28 +89,33 @@ diskgoblin/
 ```mermaid
 flowchart LR
     subgraph Clients["Presentation Layer"]
-        CLI["diskgoblin-cli\n(Clap, Terminal Table, JSON)"]
-        Desktop["diskgoblin-desktop (M3)\n(Tauri 2 IPC + React Treemap)"]
+        CLI["diskgoblin-cli\n(Clap, Terminal Table, JSON, --ui HTTP Bridge)"]
+        Desktop["diskgoblin-desktop\n(Tauri 2 / macOS WKWebView + React Treemap)"]
     end
 
     subgraph Core["diskgoblin-core (Pure Rust Engine)"]
-        API["scan_directory(options, cancel, progress)"]
+        API["scan_directory / scan_directory_with_mounts"]
+        Mounts["MountProvider\n(macOS /sbin/mount, Linux mountinfo, Mock)"]
         Scanner["Scanner Engine\nSequential (M1) / Parallel (M2)"]
         Platform["Platform Metadata Adapter\n(st_blocks, st_dev, st_ino, st_nlink)"]
         Dedup["Hard-Link Tracker\nHashSet<(u64, u64)>"]
         Agg["Tree Aggregator & Top-K Selector\nBottom-up Sizes + BinaryHeap<FileEntry>"]
+        Insights["InsightCollector & RuleRegistry\n(Deterministic, Offline, Read-Only)"]
         Format["Formatters & Serde Schema\nformat_bytes() / ScanReportJson"]
     end
 
     CLI -->|"ScanOptions + CancelToken"| API
     Desktop -->|"ScanOptions + CancelToken"| API
+    API --> Mounts
+    Mounts -->|"MountTable + MountPolicy"| Scanner
     API --> Scanner
     Scanner --> Platform
     Scanner --> Dedup
-    Scanner -->|"Stream of Raw Entries / Errors"| Agg
+    Scanner -->|"Stream of Entries / Errors / ExcludedMounts"| Agg
+    Agg -->|"Streaming Matched Candidates"| Insights
     Scanner -.->|"Throttled ScanProgress"| CLI
     Scanner -.->|"Throttled ScanProgress"| Desktop
-    Agg -->|"ScanReport"| Format
+    Agg -->|"ScanReport (with excluded_mounts + insights)"| Format
     Format --> CLI
     Format --> Desktop
 ```
@@ -119,11 +140,22 @@ pub enum SizeMetric {
     Apparent,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MountPolicy {
+    /// Default: exclude known virtual device mounts (e.g., macOS `devicefs`).
+    #[default]
+    ExcludeVirtual,
+    /// Opt in to traversing virtual mounts (subject to `one_file_system` precedence).
+    IncludeVirtual,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanOptions {
     pub root_path: PathBuf,
     pub size_metric: SizeMetric,
     pub one_file_system: bool,
+    pub mount_policy: MountPolicy, // Added in DG-019 (defaults to ExcludeVirtual)
     pub max_depth: Option<usize>,
     pub top_n: usize,
     pub min_size_bytes: u64,
@@ -275,6 +307,200 @@ pub struct ScanReport {
     pub top_directories: Vec<DirSummary>,
     pub top_files: Vec<FileEntry>,
     pub errors: Vec<ScanErrorRecord>,
+    /// Additive v1 field (DG-019): mounts intentionally excluded by mount policy or `-x`.
+    #[serde(default)]
+    pub excluded_mounts: Vec<ExcludedMountRecord>,
+    /// Additive v1 field (DG-019): mount-table availability and explicit virtual root indicator.
+    #[serde(default)]
+    pub mount_discovery: MountDiscoverySummary,
+    /// Additive v1 field (DG-021): deterministic, non-overlapping storage intelligence findings.
+    #[serde(default)]
+    pub insights: Vec<StorageFinding>,
+}
+```
+
+### 4.6 Mount-Aware Traversal Contract (`mounts.rs`, `DG-019`, `ADR-007`)
+
+To uphold `unsafe_code = "forbid"` and zero unapproved dependencies while remaining portable in tests:
+
+```rust
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MountClass {
+    Local,
+    VirtualDevice,
+    #[default]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MountInfo {
+    pub mount_point: PathBuf,
+    pub fs_type: String,
+    pub device_id: Option<u64>,
+    pub source: Option<String>,
+    pub class: MountClass,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MountExclusionReason {
+    VirtualFilesystem,
+    OneFileSystem,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ExcludedMountRecord {
+    pub path: PathBuf,
+    pub fs_type: Option<String>,
+    pub reason: MountExclusionReason,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MountDiscoveryStatus {
+    Available,
+    #[default]
+    Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct RootMountInfo {
+    pub mount_point: Option<PathBuf>,
+    pub fs_type: Option<String>,
+    pub class: MountClass,
+    pub is_virtual_view: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct MountDiscoverySummary {
+    pub status: MountDiscoveryStatus,
+    pub message: Option<String>,
+    pub root_mount: Option<RootMountInfo>,
+}
+
+pub trait MountProvider: Send + Sync {
+    fn discover_mounts(&self) -> Result<Vec<MountInfo>, String>;
+}
+```
+
+### 4.7 Deterministic Storage Intelligence Contract (`insights/`, `DG-021`–`DG-024`, `ADR-008`)
+
+`DG-021` establishes these shared types and traits so `DG-022`, `DG-023`, and `DG-024` can execute in parallel without schema drift, and `DG-025` can render any registered classifier generically:
+
+```rust
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingCategory {
+    RegenerableCache,
+    StagedUpdate,
+    PotentialOrphanedAppData,
+    OptionalAppData,
+    DeveloperEnvironment,
+    DownloadedAiModel,
+    ProtectedOrAppDependency,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingConfidence {
+    High,
+    Medium,
+    Low,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReclaimabilityKind {
+    LikelyRegenerable,
+    ConditionalManualReview,
+    SharedOrUncertain,
+    DoNotAssumeReclaimable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MatchGranularity {
+    File,
+    Directory,
+    Bundle,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MeasuredSize {
+    pub allocated_size: u64,
+    pub apparent_size: u64,
+    pub file_count: u64,
+    pub has_scan_errors: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FindingEvidence {
+    pub label: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ActionGuidance {
+    pub recommendation: String,
+    pub consequences: String,
+    #[serde(default)]
+    pub caveats: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_workflow: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StorageFinding {
+    pub id: String,
+    pub rule_id: String,
+    pub rule_version: u32,
+    pub category: FindingCategory,
+    pub confidence: FindingConfidence,
+    pub reclaimability: ReclaimabilityKind,
+    pub granularity: MatchGranularity,
+    pub path: PathBuf,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    pub explanation: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measured_size: Option<MeasuredSize>,
+    pub size_note: String,
+    pub evidence: Vec<FindingEvidence>,
+    pub guidance: ActionGuidance,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppPresence {
+    Detected {
+        locations: Vec<PathBuf>,
+        searched_locations: Vec<PathBuf>,
+    },
+    NotFoundInSearchedLocations {
+        searched_locations: Vec<PathBuf>,
+    },
+    Unknown {
+        reason: String,
+        searched_locations: Vec<PathBuf>,
+    },
+}
+
+pub trait AppPresenceProvider: Send + Sync {
+    fn check_app_presence(&self, app_bundle_names: &[&str]) -> AppPresence;
+}
+
+pub trait StorageRule: Send + Sync {
+    fn rule_id(&self) -> &'static str;
+    fn rule_version(&self) -> u32;
+    fn priority(&self) -> u16;
+    /// If true, child findings strictly nested beneath a match from this rule are suppressed
+    /// so container bundles never double-count or separately recommend sub-components.
+    fn owns_subtree(&self) -> bool { true }
+    fn evaluate_dir(&self, ctx: &ClassificationContext, dir: &DirSummary) -> Option<StorageFinding> { None }
+    fn evaluate_file(&self, ctx: &ClassificationContext, file: &FileEntry) -> Option<StorageFinding> { None }
 }
 ```
 
@@ -287,13 +513,17 @@ Each of the charter's architectural questions is resolved below and documented i
 | Question | Architectural Resolution | Reference |
 |---|---|---|
 | **1. Workspace structure: Multi-crate vs single crate?** | Start with a **2-crate workspace** (`diskgoblin-core`, `diskgoblin-cli`). Defer `diskgoblin-desktop` until Milestone `M3`. Enforces strict library/CLI separation from day one without premature GUI dependencies. | [ADR-001](decisions/001-workspace-structure.md) |
-| **2. Logical vs allocated disk size?** | Track **both** `allocated_size` and `apparent_size` on every node. Default to `SizeMetric::Allocated` on Unix (`blocks * 512`), with `--apparent-size` flag for logical bytes. | [ADR-002](decisions/002-size-metrics-and-hardlinks.md) |
+| **2. Logical vs allocated disk size?** | Track **both** `allocated_size` and `apparent_size` on every node. Default to `SizeMetric::Allocated` on Unix (`blocks * 512`), with `--apparent-size` flag for logical bytes. Distinguish measured allocated bytes from guaranteed reclaimable space (`DG-020`). | [ADR-002](decisions/002-size-metrics-and-hardlinks.md) |
 | **3. Hard link counting?** | Deduplicate hard links (`nlink > 1`) per scan using a `(dev, ino)` `HashSet`. Count byte size on first encounter; subsequent links contribute `0` to directory byte rollups and are flagged `is_deduplicated_hardlink: true`. | [ADR-002](decisions/002-size-metrics-and-hardlinks.md) |
-| **4. Symlinks & mount boundaries?** | Always use `symlink_metadata` (`lstat`). Never traverse into symlink targets. Support `--one-file-system` (`-x`) by comparing `entry.dev == root.dev`. | [ADR-003](decisions/003-symlinks-mounts-and-errors.md) |
-| **5. Partial failure representation?** | Separate `FatalScanError` (root unreadable/cancelled) from `ScanErrorRecord` (child entry unreadable). Roll up `error_count` bottom-up across `DirSummary` nodes so partial subtrees are explicitly flagged. | [ADR-003](decisions/003-symlinks-mounts-and-errors.md) |
-| **6. Streaming vs complete result tree?** | Hybrid: stream throttled `ScanProgress` updates via `ProgressSink` during traversal while building an arena/post-order aggregated `ScanReport` (containing bounded-depth `DirNode` tree + bounded `BinaryHeap` top-N files/dirs). | [ADR-004](decisions/004-result-model-and-streaming.md) |
-| **7. Parallel traversal vs SSD contention?** | Implement a rock-solid sequential scanner in `M1`. In `M2`, benchmark `jwalk` / bounded `rayon` pools (`1, 2, 4, 8, N` threads) on APFS/NVMe fixtures and only enable parallelism by default if it beats sequential by ≥1.5x without correctness divergence. | [ADR-005](decisions/005-traversal-and-concurrency.md) |
-| **8. CLI & Desktop sharing + Visualization?** | `diskgoblin-desktop` (Tauri 2) links `diskgoblin-core` directly as a Rust crate dependency. Tauri commands invoke `scan_directory`, forwarding `ProgressSink` events to Tauri events (`scan:progress`) and returning `ScanReport` JSON to a React + custom SVG/Canvas treemap (or lightweight `@visx/hierarchy` layout). | [ADR-006](decisions/006-desktop-and-visualization.md) |
+| **4. Symlinks & mount boundaries?** | Always use `symlink_metadata` (`lstat`). Never traverse into symlink targets. Support `--one-file-system` (`-x`) by comparing `entry.dev == root.dev`, and exclude virtual device mounts (`devicefs`) by default via `MountProvider`. | [ADR-003](decisions/003-symlinks-mounts-and-errors.md), [ADR-007](decisions/007-mount-aware-traversal-and-virtual-mounts.md) |
+| **5. Partial failure representation?** | Separate `FatalScanError` (root unreadable/cancelled) from `ScanErrorRecord` (child entry unreadable) and `ExcludedMountRecord` (intentional scope exclusion). Roll up `error_count` bottom-up across `DirSummary` nodes. | [ADR-003](decisions/003-symlinks-mounts-and-errors.md), [ADR-007](decisions/007-mount-aware-traversal-and-virtual-mounts.md) |
+| **6. Streaming vs complete result tree?** | Hybrid: stream throttled `ScanProgress` updates via `ProgressSink` during traversal while building an arena/post-order aggregated `ScanReport` (containing bounded-depth `DirNode` tree + bounded `BinaryHeap` top-N files/dirs + bounded streaming `InsightCollector`). | [ADR-004](decisions/004-result-model-and-streaming.md), [ADR-008](decisions/008-deterministic-storage-intelligence-and-reclaimability.md) |
+| **7. Parallel traversal vs SSD contention?** | Implement a rock-solid sequential scanner in `M1`. In `M2`, benchmark bounded `rayon` pools (`1, 2, 4, 8` threads) and replay canonical depth-first events so sequential and parallel outputs (including `excluded_mounts` and `insights`) are byte-for-byte identical. | [ADR-005](decisions/005-traversal-and-concurrency.md) |
+| **8. CLI & Desktop sharing + Visualization?** | `diskgoblin-desktop` links `diskgoblin-core` directly (Tauri 2) and supports `--ui` localhost HTTP bridge + native macOS WKWebView bundle, rendering a React + `d3-hierarchy` treemap. | [ADR-006](decisions/006-desktop-and-visualization.md) |
+| **9. Virtual device mounts (`DeviceFS`)?** | Discover mounts via safe, `unsafe`-free injectable `MountProvider` (`/sbin/mount` on macOS, `/proc/self/mountinfo` on Linux); exclude `devicefs` by default before traversal; report scope exclusions separately from errors; banner explicit virtual roots. | [ADR-007](decisions/007-mount-aware-traversal-and-virtual-mounts.md) |
+| **10. Actionable storage intelligence?** | Deterministic, offline, read-only rule registry in `diskgoblin-core::insights` with zero LLM/deletion capabilities, strict separation of measured bytes vs. reclaimable expectations, non-overlapping subtree ownership, and HITL design approval gate for `DG-025`. | [ADR-008](decisions/008-deterministic-storage-intelligence-and-reclaimability.md) |
+
+> **Historical Issue Numbering Note:** Pull Requests `#40` (`feat/DG-019-unified-ui-modes`) and `#41` (`feat/DG-020-dark-redesign`) were uncatalogued visual UI polish branches merged prior to creating Milestone `M5` GitHub issues `#44`–`#50`. For all backlog specs (`docs/backlog/DG-019-*.md` through `DG-025-*.md`) and autonomous agent runs, **GitHub issues `#44`–`#50` are the authoritative `DG-019`–`DG-025` specifications**, using distinct branch slugs (e.g., `fix/DG-019-mount-aware-scans`, `research/DG-020-apfs-reclaimable-semantics`).
 
 ---
 
