@@ -29,6 +29,8 @@ pub use format::{
     format_bytes, format_percentage, render_ascii_bar, report_to_json_pretty,
     report_to_json_writer, UnitSystem, REPORT_SCHEMA_VERSION,
 };
+pub mod insights;
+pub use insights::*;
 pub use model::{DirNode, DirSummary, FileEntry, ScanReport};
 pub use mounts::*;
 pub use platform::{extract_metadata, EntryKind, FileId, RawMetadata};

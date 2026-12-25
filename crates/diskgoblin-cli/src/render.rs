@@ -40,7 +40,7 @@ pub fn render_human_report<W: Write>(
     }
     writeln!(
         writer,
-        "Allocated: {} | Apparent: {}",
+        "Allocated (measured): {} | Logical size: {}",
         format_bytes(root.allocated_size, opts.units),
         format_bytes(root.apparent_size, opts.units)
     )?;
@@ -49,7 +49,11 @@ pub fn render_human_report<W: Write>(
         "Files: {} | Dirs: {} | Symlinks: {} | Duration: {} ms | Errors: {}",
         root.file_count, root.dir_count, root.symlink_count, report.duration_ms, root.error_count
     )?;
-    writeln!(writer, "\nTop Directories ({:?})", report.size_metric)?;
+    let metric_label = match report.size_metric {
+        diskgoblin_core::SizeMetric::Allocated => "Allocated (measured)",
+        diskgoblin_core::SizeMetric::Apparent => "Logical size",
+    };
+    writeln!(writer, "\nTop Directories ({})", metric_label)?;
     writeln!(
         writer,
         "Rank         Size       %  Bar                   Error  Path"
@@ -69,7 +73,7 @@ pub fn render_human_report<W: Write>(
             dir.path.display()
         )?;
     }
-    writeln!(writer, "\nTop Files ({:?})", report.size_metric)?;
+    writeln!(writer, "\nTop Files ({})", metric_label)?;
     writeln!(writer, "Rank         Size       %  Path")?;
     for (index, file) in report.top_files.iter().enumerate() {
         let size = report
@@ -83,6 +87,39 @@ pub fn render_human_report<W: Write>(
             format_percentage(size, total),
             file.path.display()
         )?;
+    }
+    if !report.insights.is_empty() {
+        writeln!(writer, "\nStorage Insights")?;
+        for finding in &report.insights {
+            let label = metric_label;
+            let size = finding
+                .measured_size
+                .as_ref()
+                .map(|m| {
+                    format_bytes(
+                        report.size_metric.select(m.apparent_size, m.allocated_size),
+                        opts.units,
+                    )
+                })
+                .unwrap_or_else(|| "Unknown".into());
+            writeln!(
+                writer,
+                "{} | {:?} | {:?} | {}: {}\n{}\n{}\nRecommendation: {}\nConsequences: {}\n{}",
+                finding.title,
+                finding.category,
+                finding.confidence,
+                label,
+                size,
+                finding.path.display(),
+                finding.explanation,
+                finding.guidance.recommendation,
+                finding.guidance.consequences,
+                finding.size_note
+            )?;
+            for caveat in &finding.guidance.caveats {
+                writeln!(writer, "{}", caveat)?;
+            }
+        }
     }
     if !report.excluded_mounts.is_empty() {
         writeln!(
@@ -139,6 +176,7 @@ mod tests {
         };
         ScanReport {
             schema_version: 1,
+            insights: Vec::new(),
             excluded_mounts: Vec::new(),
             mount_discovery: diskgoblin_core::MountDiscoverySummary {
                 status: diskgoblin_core::MountDiscoveryStatus::Available,
@@ -178,12 +216,12 @@ mod tests {
     #[test]
     fn summary_tables_and_error_visibility() {
         let text = render(&report(), UnitSystem::IecBinary, false);
-        assert!(text.starts_with("Root: fixture\nAllocated: 8.0 KiB | Apparent: 3.9 KiB\nFiles: 2 | Dirs: 1 | Symlinks: 1 | Duration: 12 ms | Errors: 1\n"));
-        assert!(text.contains("Top Directories (Allocated)"));
+        assert!(text.starts_with("Root: fixture\nAllocated (measured): 8.0 KiB | Logical size: 3.9 KiB\nFiles: 2 | Dirs: 1 | Symlinks: 1 | Duration: 12 ms | Errors: 1\n"));
+        assert!(text.contains("Top Directories (Allocated (measured))"));
         assert!(
             text.contains("   1      4.0 KiB   50.0%  ██████████░░░░░░░░░░  [!]    fixture/sub\n")
         );
-        assert!(text.contains("Top Files (Allocated)\nRank         Size       %  Path\n   1      4.0 KiB   50.0%  fixture/file\n"));
+        assert!(text.contains("Top Files (Allocated (measured))\nRank         Size       %  Path\n   1      4.0 KiB   50.0%  fixture/file\n"));
         assert!(text.ends_with("Errors: 1 inaccessible paths\n"));
         assert!(!text.contains("fixture/secret"));
         assert!(render(&report(), UnitSystem::IecBinary, true)
@@ -194,7 +232,7 @@ mod tests {
         let mut report = report();
         report.size_metric = SizeMetric::Apparent;
         let text = render(&report, UnitSystem::SiDecimal, false);
-        assert!(text.contains("Allocated: 8.2 KB | Apparent: 4.0 KB"));
+        assert!(text.contains("Allocated (measured): 8.2 KB | Logical size: 4.0 KB"));
         assert!(text.contains("1.0 KB   25.0%"));
     }
     #[test]
