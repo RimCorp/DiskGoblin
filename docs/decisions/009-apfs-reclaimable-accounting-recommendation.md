@@ -1,13 +1,13 @@
 # ADR-009: APFS Reclaimable Accounting — Measurement-Only Positioning
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-25
 - **Deciders:** Principal Architect, Product Owner
 - **Related:** [ADR-002](002-size-metrics-and-hardlinks.md), [ADR-003](003-symlinks-mounts-and-errors.md), [ADR-004](004-result-model-and-streaming.md), [ADR-008](008-deterministic-storage-intelligence-and-reclaimability.md)
 - **Evidence:** [DG-020 APFS reclaimable storage study](../experiments/apfs-reclaimable-storage-study.md)
 - **Supersedes:** nothing. ADR-002's size definitions stand unchanged.
 
-> **Review note:** this is a proposal for architect/human review, not a silent rewrite of ADR-002 or ADR-008. It contains an explicit no-go option (§Decision 1) and a conditional-go option (§Decision 5) and asks the reviewer to choose.
+> **Decision Record (2026-12-25):** Accepted by Product Owner and Principal Architect for Milestone `M5` (`DG-021`–`DG-025`). Option D (measurement-only positioning + shared `MEASURED_BYTES_CAVEAT` constant in `diskgoblin-core`, keeping `unsafe_code = "forbid"` and zero numeric reclaimable-bytes fields) is adopted. Marginal `ATTR_CMNEXT_PRIVATESIZE` (§Decision 5) remains deferred behind its four explicit gates.
 
 ## Context
 
