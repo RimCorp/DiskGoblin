@@ -1,5 +1,5 @@
 use clap::Parser;
-use diskgoblin_core::{ScanOptions, SizeMetric};
+use diskgoblin_core::{MountPolicy, ScanOptions, SizeMetric};
 use std::path::PathBuf;
 
 #[derive(Debug, Parser)]
@@ -23,6 +23,9 @@ pub struct Args {
     /// Do not cross filesystem mount boundaries
     #[arg(short = 'x', long)]
     pub one_file_system: bool,
+    /// Include nested virtual device views (explicit virtual roots are always scanned)
+    #[arg(long)]
+    pub include_virtual_mounts: bool,
     /// Maximum directory depth to include in directory reports
     #[arg(short = 'd', long, default_value_t = 3, value_name = "DEPTH")]
     pub max_depth: usize,
@@ -59,6 +62,11 @@ impl Args {
                 SizeMetric::Allocated
             },
             one_file_system: self.one_file_system,
+            mount_policy: if self.include_virtual_mounts {
+                MountPolicy::IncludeVirtual
+            } else {
+                MountPolicy::ExcludeVirtual
+            },
             max_depth: Some(self.max_depth),
             top_n: self.top,
             min_size_bytes: self.min_size,
@@ -111,6 +119,7 @@ mod tests {
                 root_path: "fixture".into(),
                 size_metric: SizeMetric::Apparent,
                 one_file_system: true,
+                mount_policy: MountPolicy::ExcludeVirtual,
                 max_depth: Some(0),
                 top_n: 5,
                 min_size_bytes: 1024,
@@ -118,6 +127,15 @@ mod tests {
             }
         );
         assert!(args.si && args.json && args.show_errors && args.quiet);
+    }
+    #[test]
+    fn virtual_mount_opt_in_preserves_one_file_system() {
+        let args = Args::try_parse_from(["diskgoblin", "--include-virtual-mounts", "-x"]).unwrap();
+        assert_eq!(
+            args.scan_options().mount_policy,
+            MountPolicy::IncludeVirtual
+        );
+        assert!(args.scan_options().one_file_system);
     }
     #[test]
     fn rejects_invalid_arguments() {

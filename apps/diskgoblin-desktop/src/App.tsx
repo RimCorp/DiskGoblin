@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import BreadcrumbBar from "./components/BreadcrumbBar";
+import MountStatus, { VirtualRootBanner } from "./components/MountStatus";
 import ErrorDrawer from "./components/ErrorDrawer";
 import ScanToolbar, { ItemIcon } from "./components/ScanToolbar";
 import TopItemsPanel from "./components/TopItemsPanel";
@@ -19,7 +20,7 @@ import {
 import { findAncestorChain, formatBytes } from "./lib/treemapLayout";
 import type { ImmediateChildItem } from "./lib/treemapLayout";
 import "./style.css";
-import type { DirNode, ScanOptionsDto, ScanProgress, ScanReport, SizeMetric } from "./types/scan";
+import type { DirNode, MountPolicy, ScanOptionsDto, ScanProgress, ScanReport, SizeMetric } from "./types/scan";
 
 /** Backend defaults mirrored from `diskgoblin-core::ScanOptions::default`. */
 const DEFAULT_TOP_N = 500;
@@ -42,6 +43,8 @@ export default function App() {
   const generation = useRef(0);
   const scanActive = useRef(false);
   const [path, setPath] = useState(() => (isTauriRuntime() ? "" : MOCK_SCAN_ROOT));
+  const [mountPolicy, setMountPolicy] = useState<MountPolicy>("exclude_virtual");
+  const [oneFileSystem, setOneFileSystem] = useState(false);
   const [metric, setMetric] = useState<SizeMetric>("allocated");
   const [report, setReport] = useState<ScanReport | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -82,6 +85,8 @@ export default function App() {
       if (disposed || !config) return;
       setPath(config.root_path);
       setMetric(config.size_metric);
+      setMountPolicy(config.mount_policy ?? "exclude_virtual");
+      setOneFileSystem(config.one_file_system ?? false);
       if (config.auto_scan === false || config.root_path.trim().length === 0) return;
       if (scanActive.current) return;
       scanActive.current = true;
@@ -94,6 +99,7 @@ export default function App() {
           root_path: config.root_path,
           size_metric: config.size_metric,
           one_file_system: config.one_file_system ?? false,
+          mount_policy: config.mount_policy ?? "exclude_virtual",
           max_depth: config.max_depth ?? null,
           top_n: Math.max(config.top_n ?? 0, DEFAULT_TOP_N),
           min_size_bytes: config.min_size_bytes ?? 0,
@@ -134,7 +140,8 @@ export default function App() {
     const options: ScanOptionsDto = {
       root_path: rootPath,
       size_metric: metric,
-      one_file_system: false,
+      one_file_system: oneFileSystem,
+      mount_policy: mountPolicy,
       max_depth: null,
       top_n: DEFAULT_TOP_N,
       min_size_bytes: 0,
@@ -196,6 +203,7 @@ export default function App() {
       scanning={scanning} progress={progress} report={report} onScan={() => void handleScan()}
       onCancel={() => void handleCancel()} onPickDirectory={() => void handlePickDirectory()} />
     {notice && <p role="status" className="notice">{notice}</p>}
+    <VirtualRootBanner report={report} />
     <div className="workspace" ref={workspace}>
       <section className="panel map-panel" style={{ flexBasis: `${leftWidth}%` }}>
         {report && <BreadcrumbBar ancestors={ancestors} metric={metric} onNavigate={zoomTo} />}
@@ -220,6 +228,7 @@ export default function App() {
       <button disabled={!selectedItem || selectedItem.isAggregate} onClick={() => { if (selectedItem) void handleReveal(selectedItem.path); }}>Reveal in Finder</button>
     </section>
     <footer><span><span className="readonly-dot">●</span> Read-only · {scanning ? "Scanning…" : notice ? notice.includes("cancelled") ? "Scan cancelled." : "See notice above." : report ? "Scan complete." : "Ready to scan."}</span>
+      <MountStatus report={report} />
       <ErrorDrawer errors={report?.errors ?? []} expanded={errorsExpanded} onToggle={() => setErrorsExpanded(open => !open)} />
     </footer>
   </main>;

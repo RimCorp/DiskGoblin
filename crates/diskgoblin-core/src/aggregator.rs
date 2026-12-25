@@ -89,6 +89,8 @@ pub(crate) fn scan(
     options: &ScanOptions,
     cancel: &CancelToken,
     sink: &dyn ProgressSink,
+    mounts: &crate::MountTable,
+    mount_discovery: crate::MountDiscoverySummary,
 ) -> Result<ScanReport, FatalScanError> {
     let started = Instant::now();
     let mut stack: Vec<DirNode> = Vec::new();
@@ -97,6 +99,7 @@ pub(crate) fn scan(
     let mut files = BinaryHeap::new();
     let mut directories = BinaryHeap::new();
     let mut errors = Vec::new();
+    let mut excluded_mounts = Vec::new();
     let progress_sink = ThrottledProgressSink::new(sink);
     let mut progress = ScanProgress::default();
     let mut entries_seen = 0usize;
@@ -176,6 +179,7 @@ pub(crate) fn scan(
             }
             // Completion supplies the authoritative direct count, avoiding double counting.
             TraversalEvent::Error { record, .. } => errors.push(record),
+            TraversalEvent::ExcludedMount(record) => excluded_mounts.push(record),
             TraversalEvent::DirectoryFinished(dir) => {
                 if let Some(mut node) = stack.pop() {
                     node.summary.error_count += dir.direct_error_count;
@@ -221,10 +225,11 @@ pub(crate) fn scan(
         }
     };
     if options.threads == 1 {
-        sequential::scan_with_cancel(options, cancel, visit)?;
+        sequential::scan_with_mounts(options, cancel, mounts, visit)?;
     } else {
-        parallel::scan_with_progress(options, cancel, &progress_sink, visit)?;
+        parallel::scan_with_mounts(options, cancel, &progress_sink, mounts, visit)?;
     }
+    excluded_mounts.sort_by(|a, b| a.path.cmp(&b.path));
     let report = ScanReport {
         schema_version: 1,
         root_path: options.root_path.clone(),
@@ -234,6 +239,8 @@ pub(crate) fn scan(
         top_directories: sorted(directories),
         top_files: sorted(files),
         errors,
+        excluded_mounts,
+        mount_discovery,
     };
     progress.elapsed_ms = report.duration_ms;
     progress_sink.flush(progress);

@@ -21,11 +21,13 @@ struct Node {
     children: Vec<Child>,
     errors: Vec<ScanErrorRecord>,
     fully_read: bool,
+    exclusion: Option<crate::ExcludedMountRecord>,
 }
 
 enum Child {
     Node(Node),
     Error(ScanErrorRecord),
+    Excluded(crate::ExcludedMountRecord),
 }
 
 #[derive(Default)]
@@ -38,6 +40,7 @@ struct Counters {
 
 struct Discovery<'a, F> {
     options: &'a ScanOptions,
+    mounts: &'a crate::MountTable,
     cancel: &'a CancelToken,
     sink: &'a dyn ProgressSink,
     counters: Counters,
@@ -81,6 +84,7 @@ where
             children: Vec::new(),
             errors: Vec::new(),
             fully_read: true,
+            exclusion: None,
         };
         let mut paths = Vec::new();
         for entry in entries {
@@ -112,6 +116,18 @@ where
             Err(error) => return Ok(Child::Error(self.error(path, error))),
         };
         check_cancel(self.cancel)?;
+        let exclusion = if raw.kind == EntryKind::Directory {
+            self.mounts
+                .exclusion(self.options, &path, raw, self.root_device)
+        } else {
+            None
+        };
+        if let Some(record) = exclusion
+            .as_ref()
+            .filter(|e| e.reason == crate::MountExclusionReason::VirtualFilesystem)
+        {
+            return Ok(Child::Excluded(record.clone()));
+        }
         let counter = match raw.kind {
             EntryKind::File => Some(&self.counters.files),
             EntryKind::Directory => Some(&self.counters.dirs),
@@ -125,9 +141,7 @@ where
             }
         }
         check_cancel(self.cancel)?;
-        let different_device = matches!((self.root_device, raw.file_id),
-            (Some(root), Some(child)) if root != child.device_id);
-        if raw.kind == EntryKind::Directory && !(self.options.one_file_system && different_device) {
+        if raw.kind == EntryKind::Directory && exclusion.is_none() {
             match fs::read_dir(&path) {
                 Ok(entries) => return self.directory(path, raw, entries).map(Child::Node),
                 Err(error) => {
@@ -138,6 +152,7 @@ where
                         children: Vec::new(),
                         errors: vec![record],
                         fully_read: false,
+                        exclusion: None,
                     }));
                 }
             }
@@ -148,6 +163,7 @@ where
             children: Vec::new(),
             errors: Vec::new(),
             fully_read: false,
+            exclusion,
         }))
     }
 }
@@ -167,6 +183,16 @@ pub(crate) fn scan_with_progress(
     sink: &dyn ProgressSink,
     visit: impl FnMut(TraversalEvent),
 ) -> Result<TraversalStats, FatalScanError> {
+    scan_with_mounts(options, cancel, sink, &crate::MountTable::default(), visit)
+}
+
+pub(crate) fn scan_with_mounts(
+    options: &ScanOptions,
+    cancel: &CancelToken,
+    sink: &dyn ProgressSink,
+    mounts: &crate::MountTable,
+    visit: impl FnMut(TraversalEvent),
+) -> Result<TraversalStats, FatalScanError> {
     let num_threads = if options.threads == 0 {
         std::thread::available_parallelism()
             .map(|n| n.get())
@@ -176,17 +202,38 @@ pub(crate) fn scan_with_progress(
         options.threads
     };
     if num_threads <= 1 {
-        return sequential::scan_with_cancel(options, cancel, visit);
+        return sequential::scan_with_mounts(options, cancel, mounts, visit);
     }
-    scan_with_metadata(options, cancel, sink, visit, num_threads, |_, m| {
+    scan_with_metadata_and_mounts(options, cancel, sink, mounts, visit, num_threads, |_, m| {
         Ok(extract_metadata(m))
     })
 }
 
+#[cfg(test)]
 fn scan_with_metadata(
     options: &ScanOptions,
     cancel: &CancelToken,
     sink: &dyn ProgressSink,
+    visit: impl FnMut(TraversalEvent),
+    num_threads: usize,
+    extract: impl Fn(&Path, &fs::Metadata) -> io::Result<RawMetadata> + Sync,
+) -> Result<TraversalStats, FatalScanError> {
+    scan_with_metadata_and_mounts(
+        options,
+        cancel,
+        sink,
+        &crate::MountTable::default(),
+        visit,
+        num_threads,
+        extract,
+    )
+}
+
+fn scan_with_metadata_and_mounts(
+    options: &ScanOptions,
+    cancel: &CancelToken,
+    sink: &dyn ProgressSink,
+    mounts: &crate::MountTable,
     mut visit: impl FnMut(TraversalEvent),
     num_threads: usize,
     extract: impl Fn(&Path, &fs::Metadata) -> io::Result<RawMetadata> + Sync,
@@ -214,6 +261,7 @@ fn scan_with_metadata(
     let entries = fs::read_dir(root).map_err(unreadable)?;
     let discovery = Discovery {
         options,
+        mounts,
         cancel,
         sink,
         counters: Counters::default(),
@@ -274,6 +322,7 @@ fn replay(
     for child in node.children {
         check_cancel(cancel)?;
         match child {
+            Child::Excluded(record) => visit(TraversalEvent::ExcludedMount(record)),
             Child::Node(child) => {
                 replay(child, Some(id), depth + 1, cancel, next_id, stats, visit)?
             }
@@ -286,6 +335,9 @@ fn replay(
                 });
             }
         }
+    }
+    if let Some(record) = node.exclusion {
+        visit(TraversalEvent::ExcludedMount(record));
     }
     if kind == EntryKind::Directory {
         visit(TraversalEvent::DirectoryFinished(VisitedDir {
@@ -422,6 +474,92 @@ mod tests {
                     assert_eq!(&events, expected);
                 } else {
                     oracle = Some(events);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn virtual_exclusion_precedes_entries_and_one_file_system() -> TestResult {
+        let fixture = FixtureBuilder::new()
+            .add_file("device/hidden", 100)
+            .add_file("local/visible", 7)
+            .build()?;
+        let mounts = crate::MountTable::new(vec![crate::MountInfo {
+            mount_point: fixture.path().join("device"),
+            fs_type: "devicefs".into(),
+            device_id: Some(2),
+            source: None,
+            class: crate::MountClass::VirtualDevice,
+        }]);
+        for mount_policy in [
+            crate::MountPolicy::ExcludeVirtual,
+            crate::MountPolicy::IncludeVirtual,
+        ] {
+            for one_file_system in [true, false] {
+                let options = ScanOptions {
+                    root_path: fixture.path().into(),
+                    threads: 4,
+                    mount_policy,
+                    one_file_system,
+                    ..Default::default()
+                };
+                let extract = |path: &Path, metadata: &fs::Metadata| {
+                    let mut raw = extract_metadata(metadata);
+                    let device_id = if path.starts_with(fixture.path().join("device")) {
+                        2
+                    } else {
+                        1
+                    };
+                    raw.file_id = Some(FileId {
+                        device_id,
+                        inode: raw.file_id.map_or(1, |id| id.inode),
+                    });
+                    Ok(raw)
+                };
+                let mut expected = Vec::new();
+                let expected_stats = sequential::scan_with_metadata_and_mounts(
+                    &options,
+                    &CancelToken::new(),
+                    &mounts,
+                    |e| expected.push(e),
+                    extract,
+                )?;
+                let mut actual = Vec::new();
+                let stats = scan_with_metadata_and_mounts(
+                    &options,
+                    &CancelToken::new(),
+                    &NoopProgressSink,
+                    &mounts,
+                    |e| actual.push(e),
+                    4,
+                    extract,
+                )?;
+                assert_eq!(stats, expected_stats);
+                assert_eq!(actual, expected);
+                let virtual_excluded = mount_policy == crate::MountPolicy::ExcludeVirtual;
+                assert_eq!(actual.iter().any(|e| matches!(e, TraversalEvent::Entry(entry) if entry.path == fixture.path().join("device"))), !virtual_excluded);
+                assert_eq!(actual.iter().any(|e| matches!(e, TraversalEvent::Entry(entry) if entry.path.ends_with("hidden"))), !virtual_excluded && !one_file_system);
+                let exclusions: Vec<_> = actual
+                    .iter()
+                    .filter_map(|e| match e {
+                        TraversalEvent::ExcludedMount(record) => Some(record),
+                        _ => None,
+                    })
+                    .collect();
+                if virtual_excluded || one_file_system {
+                    assert_eq!(exclusions.len(), 1);
+                    assert_eq!(
+                        exclusions[0].reason,
+                        if virtual_excluded {
+                            crate::MountExclusionReason::VirtualFilesystem
+                        } else {
+                            crate::MountExclusionReason::OneFileSystem
+                        }
+                    );
+                } else {
+                    assert!(exclusions.is_empty());
                 }
             }
         }

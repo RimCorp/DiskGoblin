@@ -38,14 +38,40 @@ pub fn scan_with_cancel(
     cancel: &CancelToken,
     visit: impl FnMut(TraversalEvent),
 ) -> Result<TraversalStats, FatalScanError> {
-    scan_with_metadata(options, cancel, visit, |_, metadata| {
+    scan_with_mounts(options, cancel, &crate::MountTable::default(), visit)
+}
+
+pub(crate) fn scan_with_mounts(
+    options: &ScanOptions,
+    cancel: &CancelToken,
+    mounts: &crate::MountTable,
+    visit: impl FnMut(TraversalEvent),
+) -> Result<TraversalStats, FatalScanError> {
+    scan_with_metadata_and_mounts(options, cancel, mounts, visit, |_, metadata| {
         Ok(extract_metadata(metadata))
     })
 }
 
+#[cfg(test)]
 fn scan_with_metadata(
     options: &ScanOptions,
     cancel: &CancelToken,
+    visit: impl FnMut(TraversalEvent),
+    extract: impl FnMut(&Path, &fs::Metadata) -> io::Result<RawMetadata>,
+) -> Result<TraversalStats, FatalScanError> {
+    scan_with_metadata_and_mounts(
+        options,
+        cancel,
+        &crate::MountTable::default(),
+        visit,
+        extract,
+    )
+}
+
+pub(crate) fn scan_with_metadata_and_mounts(
+    options: &ScanOptions,
+    cancel: &CancelToken,
+    mounts: &crate::MountTable,
     mut visit: impl FnMut(TraversalEvent),
     mut extract: impl FnMut(&Path, &fs::Metadata) -> io::Result<RawMetadata>,
 ) -> Result<TraversalStats, FatalScanError> {
@@ -114,6 +140,19 @@ fn scan_with_metadata(
                 continue;
             }
         };
+        let exclusion = if raw.kind == EntryKind::Directory {
+            mounts.exclusion(options, &path, raw, root_device)
+        } else {
+            None
+        };
+        if let Some(record) = exclusion
+            .as_ref()
+            .filter(|e| e.reason == crate::MountExclusionReason::VirtualFilesystem)
+        {
+            visit(TraversalEvent::ExcludedMount(record.clone()));
+            stack.push(current);
+            continue;
+        }
         let id = next_id;
         next_id += 1;
         let depth = current.depth + 1;
@@ -133,8 +172,8 @@ fn scan_with_metadata(
         stack.push(current);
         if raw.kind == EntryKind::Directory {
             check_cancel(cancel)?;
-            let different_device = matches!((root_device, raw.file_id), (Some(root), Some(child)) if root != child.device_id);
-            if options.one_file_system && different_device {
+            if let Some(record) = exclusion {
+                visit(TraversalEvent::ExcludedMount(record));
                 visit(TraversalEvent::DirectoryFinished(VisitedDir {
                     id,
                     direct_error_count: 0,
