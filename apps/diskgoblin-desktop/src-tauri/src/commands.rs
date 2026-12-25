@@ -1,8 +1,8 @@
 //! Display-independent command logic and optional Tauri IPC adapters.
 use crate::state::{ActiveScanState, ScanRegistration};
 use diskgoblin_core::{
-    scan_directory_with_progress, CancelToken, FnProgressSink, ScanOptions, ScanProgress,
-    ScanReport, SizeMetric,
+    scan_directory_with_progress, CancelToken, FnProgressSink, MountPolicy, ScanOptions,
+    ScanProgress, ScanReport, SizeMetric,
 };
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Mutex};
@@ -14,6 +14,8 @@ pub struct ScanOptionsDto {
     pub root_path: PathBuf,
     pub size_metric: SizeMetric,
     pub one_file_system: bool,
+    #[serde(default)]
+    pub mount_policy: MountPolicy,
     pub max_depth: Option<usize>,
     pub top_n: usize,
     pub min_size_bytes: u64,
@@ -26,6 +28,7 @@ impl From<ScanOptionsDto> for ScanOptions {
             root_path: dto.root_path,
             size_metric: dto.size_metric,
             one_file_system: dto.one_file_system,
+            mount_policy: dto.mount_policy,
             max_depth: dto.max_depth,
             top_n: dto.top_n,
             min_size_bytes: dto.min_size_bytes,
@@ -226,6 +229,7 @@ mod tests {
             root_path: path,
             size_metric: SizeMetric::Apparent,
             one_file_system: false,
+            mount_policy: MountPolicy::ExcludeVirtual,
             max_depth: None,
             top_n: 20,
             min_size_bytes: 0,
@@ -247,11 +251,23 @@ mod tests {
                 root_path: "synthetic".into(),
                 size_metric: SizeMetric::Allocated,
                 one_file_system: true,
+                mount_policy: MountPolicy::ExcludeVirtual,
                 max_depth: Some(3),
                 top_n: 7,
                 min_size_bytes: 123,
                 threads: 4,
             }
+        );
+    }
+
+    #[test]
+    fn dto_accepts_virtual_mount_opt_in() {
+        let mut value = serde_json::to_value(options("synthetic".into())).unwrap();
+        value["mount_policy"] = serde_json::json!("include_virtual");
+        let dto: ScanOptionsDto = serde_json::from_value(value).unwrap();
+        assert_eq!(
+            ScanOptions::from(dto).mount_policy,
+            MountPolicy::IncludeVirtual
         );
     }
 

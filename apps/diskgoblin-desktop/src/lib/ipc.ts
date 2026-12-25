@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 import type {
+  MountPolicy,
   DirNode,
   DirSummary,
   FileEntry,
@@ -43,6 +44,7 @@ export interface UiBootstrapConfig {
   root_path: string;
   size_metric: SizeMetric;
   one_file_system?: boolean;
+  mount_policy?: MountPolicy;
   max_depth?: number | null;
   top_n?: number;
   min_size_bytes?: number;
@@ -255,6 +257,8 @@ export function createMockScanReport(options: Partial<ScanOptionsDto> = {}): Sca
     top_directories: mockTopDirectories(root, metric).slice(0, topN),
     top_files: mockTopFiles(base, metric).slice(0, topN),
     errors: mockErrors(base),
+    excluded_mounts: [],
+    mount_discovery: { status: "unavailable", message: "Synthetic preview; mount discovery not performed.", root_mount: null },
   };
 }
 

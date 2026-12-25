@@ -455,3 +455,28 @@ fn invalid_flag_exits_two_with_usage_error() {
 fn stderr_of_is_empty(output: &Output) -> bool {
     output.stderr.is_empty()
 }
+
+#[test]
+fn include_virtual_mounts_flag_accepts_ordinary_devicefs_named_directory() {
+    let fixture = FixtureBuilder::new()
+        .add_file("DeviceFS/data", 23)
+        .build()
+        .unwrap();
+    for flags in [
+        vec!["--json"],
+        vec!["--json", "--include-virtual-mounts"],
+        vec!["--json", "--include-virtual-mounts", "-x"],
+    ] {
+        let output = diskgoblin()
+            .arg(fixture.path())
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let report = parse_json_report(&output);
+        assert_eq!(report.root.summary.apparent_size, 23);
+        assert!(report.excluded_mounts.is_empty());
+    }
+    let output = diskgoblin().arg("--help").output().unwrap();
+    assert!(stdout_of(&output).contains("--include-virtual-mounts"));
+}

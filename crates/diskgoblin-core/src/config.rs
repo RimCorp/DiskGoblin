@@ -17,11 +17,22 @@ impl SizeMetric {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MountPolicy {
+    /// Exclude nested device views; explicit virtual roots are still scanned.
+    #[default]
+    ExcludeVirtual,
+    /// Include virtual mounts, while still respecting `one_file_system`.
+    IncludeVirtual,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanOptions {
     pub root_path: PathBuf,
     pub size_metric: SizeMetric,
     pub one_file_system: bool,
+    pub mount_policy: MountPolicy,
     pub max_depth: Option<usize>,
     pub top_n: usize,
     pub min_size_bytes: u64,
@@ -34,6 +45,7 @@ impl Default for ScanOptions {
             root_path: PathBuf::from("."),
             size_metric: SizeMetric::Allocated,
             one_file_system: false,
+            mount_policy: MountPolicy::default(),
             max_depth: None,
             top_n: 20,
             min_size_bytes: 0,

@@ -38,4 +38,8 @@ pub struct ScanReport {
     pub top_directories: Vec<DirSummary>,
     pub top_files: Vec<FileEntry>,
     pub errors: Vec<ScanErrorRecord>,
+    #[serde(default)]
+    pub excluded_mounts: Vec<crate::ExcludedMountRecord>,
+    #[serde(default)]
+    pub mount_discovery: crate::MountDiscoverySummary,
 }

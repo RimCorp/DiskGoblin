@@ -1,7 +1,8 @@
 //! Dependency-free localhost HTTP bridge for the visual UI.
 use crate::args::Args;
 use diskgoblin_core::{
-    scan_directory_with_progress, CancelToken, ProgressSink, ScanOptions, ScanProgress, SizeMetric,
+    scan_directory_with_progress, CancelToken, MountPolicy, ProgressSink, ScanOptions,
+    ScanProgress, SizeMetric,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -20,6 +21,8 @@ struct ScanOptionsDto {
     root_path: PathBuf,
     size_metric: SizeMetric,
     one_file_system: bool,
+    #[serde(default)]
+    mount_policy: MountPolicy,
     max_depth: Option<usize>,
     top_n: usize,
     min_size_bytes: u64,
@@ -31,6 +34,7 @@ impl From<ScanOptionsDto> for ScanOptions {
             root_path: dto.root_path,
             size_metric: dto.size_metric,
             one_file_system: dto.one_file_system,
+            mount_policy: dto.mount_policy,
             max_depth: dto.max_depth,
             top_n: dto.top_n,
             min_size_bytes: dto.min_size_bytes,
@@ -79,7 +83,7 @@ pub fn run_ui_server(args: &Args, cancel: CancelToken) -> anyhow::Result<()> {
         };
         let _ = command.arg(url).spawn();
     }
-    let config = json!({"root_path": args.path, "size_metric": args.scan_options().size_metric, "one_file_system": args.one_file_system, "max_depth": null, "top_n": args.top, "min_size_bytes": args.min_size, "threads": args.threads, "auto_scan": true});
+    let config = json!({"root_path": args.path, "size_metric": args.scan_options().size_metric, "one_file_system": args.one_file_system, "mount_policy": args.scan_options().mount_policy, "max_depth": null, "top_n": args.top, "min_size_bytes": args.min_size, "threads": args.threads, "auto_scan": true});
     serve(listener, cancel, config, resolve_dist())?;
     Ok(())
 }
@@ -145,7 +149,9 @@ fn respond(
     body: &[u8],
 ) -> io::Result<()> {
     write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n\r\n", body.len())?;
-    stream.write_all(body)
+    stream.write_all(body)?;
+    stream.flush()?;
+    stream.shutdown(std::net::Shutdown::Write)
 }
 fn handle(
     mut stream: TcpStream,

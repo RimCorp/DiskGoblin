@@ -27,6 +27,8 @@ fn summary(path: &str, depth: usize) -> DirSummary {
 fn sample_report() -> ScanReport {
     ScanReport {
         schema_version: REPORT_SCHEMA_VERSION,
+        excluded_mounts: Vec::new(),
+        mount_discovery: Default::default(),
         root_path: PathBuf::from("/fixture/root"),
         size_metric: SizeMetric::Allocated,
         duration_ms: 42,
@@ -83,6 +85,8 @@ fn pretty_json_has_stable_versioned_structure() -> Result {
         [
             "duration_ms",
             "errors",
+            "excluded_mounts",
+            "mount_discovery",
             "root",
             "root_path",
             "schema_version",
@@ -254,5 +258,22 @@ fn scanned_reports_are_versioned_and_round_trip() -> Result {
     let decoded: ScanReport = serde_json::from_str(&json)?;
     assert_eq!(report, decoded);
 
+    Ok(())
+}
+
+#[test]
+fn legacy_v1_without_mount_fields_deserializes() -> Result {
+    let mut legacy = serde_json::to_value(sample_report())?;
+    let object = legacy.as_object_mut().unwrap();
+    object.remove("excluded_mounts");
+    object.remove("mount_discovery");
+    let report: ScanReport = serde_json::from_value(legacy)?;
+    assert_eq!(report.schema_version, 1);
+    assert!(report.excluded_mounts.is_empty());
+    assert_eq!(
+        report.mount_discovery.status,
+        diskgoblin_core::MountDiscoveryStatus::Unavailable
+    );
+    assert!(report.mount_discovery.root_mount.is_none());
     Ok(())
 }

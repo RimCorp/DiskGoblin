@@ -16,6 +16,28 @@ pub fn render_human_report<W: Write>(
         .size_metric
         .select(root.apparent_size, root.allocated_size);
     writeln!(writer, "Root: {}", report.root_path.display())?;
+    if report
+        .mount_discovery
+        .root_mount
+        .as_ref()
+        .is_some_and(|m| m.is_virtual_view)
+    {
+        writeln!(
+            writer,
+            "WARNING: Virtual device view — reported bytes are not host-reclaimable storage."
+        )?;
+    }
+    if report.mount_discovery.status == diskgoblin_core::MountDiscoveryStatus::Unavailable {
+        writeln!(
+            writer,
+            "Mount discovery unavailable: {}; filesystem scope is unverified.",
+            report
+                .mount_discovery
+                .message
+                .as_deref()
+                .unwrap_or("not recorded")
+        )?;
+    }
     writeln!(
         writer,
         "Allocated: {} | Apparent: {}",
@@ -62,6 +84,23 @@ pub fn render_human_report<W: Write>(
             file.path.display()
         )?;
     }
+    if !report.excluded_mounts.is_empty() {
+        writeln!(
+            writer,
+            "\nExcluded mounts: {}",
+            report.excluded_mounts.len()
+        )?;
+        for mount in &report.excluded_mounts {
+            writeln!(
+                writer,
+                "{} ({}, {:?}): {}",
+                mount.path.display(),
+                mount.fs_type.as_deref().unwrap_or("unknown"),
+                mount.reason,
+                mount.message
+            )?;
+        }
+    }
     writeln!(
         writer,
         "\nErrors: {} inaccessible paths",
@@ -100,6 +139,11 @@ mod tests {
         };
         ScanReport {
             schema_version: 1,
+            excluded_mounts: Vec::new(),
+            mount_discovery: diskgoblin_core::MountDiscoverySummary {
+                status: diskgoblin_core::MountDiscoveryStatus::Available,
+                ..Default::default()
+            },
             root_path: root.path.clone(),
             size_metric: SizeMetric::Allocated,
             duration_ms: 12,
@@ -164,6 +208,30 @@ mod tests {
         report.root.summary.error_count = 0;
         assert!(render(&report, UnitSystem::IecBinary, true)
             .ends_with("Errors: 0 inaccessible paths\n"));
+    }
+    #[test]
+    fn mount_exclusions_device_banner_and_discovery_failure() {
+        let mut report = report();
+        report.mount_discovery.root_mount = Some(diskgoblin_core::RootMountInfo {
+            is_virtual_view: true,
+            ..Default::default()
+        });
+        report
+            .excluded_mounts
+            .push(diskgoblin_core::ExcludedMountRecord {
+                path: "fixture/device".into(),
+                fs_type: Some("devicefs".into()),
+                reason: diskgoblin_core::MountExclusionReason::VirtualFilesystem,
+                message: "Excluded by policy".into(),
+            });
+        let text = render(&report, UnitSystem::IecBinary, false);
+        assert!(text.contains("Virtual device view"));
+        assert!(text.contains("not host-reclaimable storage"));
+        assert!(text.contains("Excluded mounts: 1"));
+        assert!(text.contains("fixture/device (devicefs, VirtualFilesystem)"));
+        assert!(text.contains("Errors: 1 inaccessible paths"));
+        report.mount_discovery.status = diskgoblin_core::MountDiscoveryStatus::Unavailable;
+        assert!(render(&report, UnitSystem::IecBinary, false).contains("scope is unverified"));
     }
     #[test]
     fn propagates_writer_errors() {

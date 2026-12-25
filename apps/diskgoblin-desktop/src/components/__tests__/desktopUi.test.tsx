@@ -611,3 +611,27 @@ describe("Largest items input actions", () => {
     expect(onOpenDirectory).not.toHaveBeenCalled();
   });
 });
+
+describe("mount scope", () => {
+  it("shows excluded mounts separately from errors and labels virtual roots", async () => {
+    const { default: MountStatus, VirtualRootBanner } = await import("../MountStatus");
+    const report = createMockScanReport();
+    report.errors = [];
+    report.excluded_mounts = [{ path: "/fixture/DeviceFS", fs_type: "devicefs", reason: "virtual_filesystem", message: "Virtual filesystem excluded." }];
+    report.mount_discovery = { status: "available", message: null, root_mount: { mount_point: "/fixture", fs_type: "devicefs", class: "virtual_device", is_virtual_view: true } };
+    const html = render(<><MountStatus report={report} /><VirtualRootBanner report={report} /></>);
+    expect(html).toContain("Excluded mounts: 1");
+    expect(html).toContain("/fixture/DeviceFS");
+    expect(html).toContain("not host-reclaimable storage");
+    expect(html).not.toContain("inaccessible");
+  });
+
+  it("supports legacy reports and transparent unavailable discovery", async () => {
+    const { default: MountStatus, VirtualRootBanner } = await import("../MountStatus");
+    const report = createMockScanReport();
+    delete report.mount_discovery;
+    delete report.excluded_mounts;
+    expect(render(<MountStatus report={report} />)).toContain("scope unverified");
+    expect(render(<VirtualRootBanner report={report} />)).toBe("");
+  });
+});

@@ -29,6 +29,7 @@ pub struct VisitedDir {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TraversalEvent {
     Entry(VisitedEntry),
+    ExcludedMount(crate::ExcludedMountRecord),
     Error {
         directory_id: usize,
         record: ScanErrorRecord,
