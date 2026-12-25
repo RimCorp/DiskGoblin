@@ -203,7 +203,7 @@ fn hardlinks_never_duplicate_finding_bytes() -> Result {
 #[test]
 fn explicit_anchors_bounded_reads_and_injected_presence() -> Result {
     let fixture = FixtureBuilder::new().add_file(PI, 3).build()?;
-    let home = std::fs::canonicalize(fixture.path())?;
+    let home = fixture.path().to_path_buf();
     let path = home.join(PI);
     let mut ctx = ClassificationContext::with_user_home(home.clone(), home.clone());
     assert!(ctx.matches_home_path(&path, PI));
@@ -213,6 +213,16 @@ fn explicit_anchors_bounded_reads_and_injected_presence() -> Result {
         insights::context::read_bounded_metadata_file(&path, 3)?.len(),
         3
     );
+    assert_eq!(ctx.read_bounded_metadata_file(&path, 3)?.len(), 3);
+    assert!(ctx.read_bounded_metadata_file(&path, 2).is_err());
+    assert!(ctx
+        .read_bounded_metadata_file(&home.join("../escape"), 100)
+        .is_err());
+    assert!(ctx
+        .read_bounded_metadata_file(Path::new("/elsewhere"), 100)
+        .is_err());
+    assert!(ctx.read_bounded_metadata_file(&home, 100).is_err());
+    assert!(insights::context::read_bounded_metadata_file(&home.join("../escape"), 100).is_err());
     assert!(insights::context::read_bounded_metadata_file(&path, 2).is_err());
     assert!(insights::context::read_bounded_metadata_file(&home, 100).is_err());
     assert!(matches!(
@@ -237,12 +247,13 @@ fn explicit_anchors_bounded_reads_and_injected_presence() -> Result {
     {
         std::os::unix::fs::symlink(&path, home.join("link"))?;
         assert!(insights::context::read_bounded_metadata_file(&home.join("link"), 100).is_err());
+        assert!(ctx
+            .read_bounded_metadata_file(&home.join("link"), 100)
+            .is_err());
         std::os::unix::fs::symlink(path.parent().unwrap(), home.join("dirlink"))?;
-        assert!(insights::context::read_bounded_metadata_file(
-            &home.join("dirlink/lastdownload.cache"),
-            100
-        )
-        .is_err());
+        assert!(ctx
+            .read_bounded_metadata_file(&home.join("dirlink/lastdownload.cache"), 100)
+            .is_err());
     }
     Ok(())
 }
@@ -442,6 +453,65 @@ fn directory_scan_errors_mark_measurements_as_lower_bounds() -> Result {
         let measured = report.insights[0].measured_size.as_ref().unwrap();
         assert!(measured.has_scan_errors);
         assert_eq!(measured.apparent_size, 7);
+    }
+    Ok(())
+}
+
+#[test]
+fn synthetic_ai_model_homes_are_anchored_without_other_app_data() -> Result {
+    for anchor in [".ollama", ".lmstudio"] {
+        let fixture = tempfile::TempDir::new()?;
+        let model_dir = fixture.path().join(anchor).join("models");
+        std::fs::create_dir_all(&model_dir)?;
+        for root in [fixture.path(), model_dir.as_path()] {
+            let ctx = ClassificationContext::new(root.into());
+            assert_eq!(ctx.user_home.as_deref(), Some(fixture.path()));
+            assert_eq!(
+                ctx.relative_to_home(&model_dir),
+                Some(Path::new(anchor).join("models").as_path())
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn provider_entry_point_preserves_scan_results() -> Result {
+    struct Present;
+    impl AppPresenceProvider for Present {
+        fn check_app_presence(&self, _: &[&str]) -> AppPresence {
+            AppPresence::Detected {
+                locations: vec![],
+                searched_locations: vec![],
+            }
+        }
+    }
+    let fixture = FixtureBuilder::new().add_file(PI, 3).build()?;
+    for threads in [1, 4] {
+        let report = scan_directory_with_providers(
+            &ScanOptions {
+                root_path: fixture.path().into(),
+                threads,
+                size_metric: SizeMetric::Apparent,
+                max_depth: Some(1),
+                top_n: 0,
+                ..Default::default()
+            },
+            &CancelToken::new(),
+            &NoopProgressSink,
+            &Provider(vec![]),
+            Arc::new(Present),
+        )?;
+        assert_eq!(
+            report.insights,
+            scan(
+                fixture.path(),
+                threads,
+                SizeMetric::Apparent,
+                &Provider(vec![])
+            )
+            .insights
+        );
     }
     Ok(())
 }

@@ -63,6 +63,23 @@ pub fn scan_directory_with_mounts(
     progress: &dyn ProgressSink,
     mount_provider: &dyn MountProvider,
 ) -> Result<ScanReport, FatalScanError> {
+    scan_directory_with_providers(
+        options,
+        cancel,
+        progress,
+        mount_provider,
+        std::sync::Arc::new(NoopAppPresenceProvider),
+    )
+}
+
+/// Scan with injectable, read-only mount discovery and application presence.
+pub fn scan_directory_with_providers(
+    options: &ScanOptions,
+    cancel: &CancelToken,
+    progress: &dyn ProgressSink,
+    mount_provider: &dyn MountProvider,
+    app_presence: std::sync::Arc<dyn AppPresenceProvider>,
+) -> Result<ScanReport, FatalScanError> {
     if cancel.is_cancelled() {
         return Err(FatalScanError::Cancelled);
     }
@@ -88,7 +105,7 @@ pub fn scan_directory_with_mounts(
             },
         ),
     };
-    aggregator::scan(options, cancel, progress, &table, summary)
+    aggregator::scan(options, cancel, progress, &table, summary, app_presence)
 }
 
 #[cfg(test)]

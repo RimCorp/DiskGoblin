@@ -91,10 +91,13 @@ pub(crate) fn scan(
     sink: &dyn ProgressSink,
     mounts: &crate::MountTable,
     mount_discovery: crate::MountDiscoverySummary,
+    app_presence: std::sync::Arc<dyn crate::AppPresenceProvider>,
 ) -> Result<ScanReport, FatalScanError> {
     let started = Instant::now();
+    let mut context = crate::ClassificationContext::new(options.root_path.clone());
+    context.app_presence = app_presence;
     let mut insights = crate::InsightCollector::new(
-        crate::ClassificationContext::new(options.root_path.clone()),
+        context,
         crate::RuleRegistry::default(),
         !mount_discovery
             .root_mount

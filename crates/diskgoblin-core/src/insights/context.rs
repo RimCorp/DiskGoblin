@@ -41,7 +41,7 @@ pub struct ClassificationContext {
 }
 impl ClassificationContext {
     /// Recognize OS home layouts, or an explicit scan/ancestor root containing
-    /// a real Library or .cache directory (including synthetic fixture homes).
+    /// a real app-data directory (including synthetic fixture homes).
     /// Call with_user_home when a custom home has no standard app-data directory.
     pub fn new(scan_root: PathBuf) -> Self {
         let user_home = scan_root
@@ -56,9 +56,11 @@ impl ClassificationContext {
                 scan_root
                     .ancestors()
                     .find(|p| {
-                        ["Library", ".cache"].iter().any(|name| {
-                            std::fs::symlink_metadata(p.join(name)).is_ok_and(|m| m.is_dir())
-                        })
+                        ["Library", ".cache", ".ollama", ".lmstudio"]
+                            .iter()
+                            .any(|name| {
+                                std::fs::symlink_metadata(p.join(name)).is_ok_and(|m| m.is_dir())
+                            })
                     })
                     .map(Path::to_path_buf)
             });
@@ -82,20 +84,44 @@ impl ClassificationContext {
         }
         path.strip_prefix(self.user_home.as_ref()?).ok()
     }
+    /// Read metadata inside the scan boundary, rejecting symlinks from the root
+    /// through the file. OS-level symlinks above the root are permitted.
+    /// Like traversal, checks are best effort against concurrent filesystem changes.
+    pub fn read_bounded_metadata_file(&self, path: &Path, max_bytes: usize) -> io::Result<Vec<u8>> {
+        let relative = path
+            .strip_prefix(&self.scan_root)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path outside scan root"))?;
+        if path.components().any(|c| matches!(c, Component::ParentDir)) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "parent path rejected",
+            ));
+        }
+        let mut component_path = self.scan_root.clone();
+        for component in std::iter::once(None).chain(relative.components().map(Some)) {
+            if let Some(component) = component {
+                component_path.push(component);
+            }
+            if std::fs::symlink_metadata(&component_path)?
+                .file_type()
+                .is_symlink()
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "symlink metadata rejected",
+                ));
+            }
+        }
+        read_bounded_metadata_file(path, max_bytes)
+    }
     pub fn matches_home_path(&self, path: &Path, relative: &str) -> bool {
         self.relative_to_home(path) == Some(Path::new(relative))
     }
 }
-/// Reject symlinks in every component and refuse oversized/non-regular metadata.
+/// Reject a symlink or non-regular file and refuse oversized metadata.
+/// Use the context method to also reject symlinked directories within a scan.
 /// Like traversal, this is best effort against concurrent filesystem changes.
 pub fn read_bounded_metadata_file(path: &Path, max_bytes: usize) -> io::Result<Vec<u8>> {
-    let absolute;
-    let path = if path.is_absolute() {
-        path
-    } else {
-        absolute = std::env::current_dir()?.join(path);
-        &absolute
-    };
     if path
         .components()
         .any(|component| matches!(component, Component::ParentDir))
@@ -105,18 +131,13 @@ pub fn read_bounded_metadata_file(path: &Path, max_bytes: usize) -> io::Result<V
             "parent path rejected",
         ));
     }
-    for ancestor in path.ancestors() {
-        if std::fs::symlink_metadata(ancestor)?
-            .file_type()
-            .is_symlink()
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "symlink metadata rejected",
-            ));
-        }
-    }
     let metadata = std::fs::symlink_metadata(path)?;
+    if metadata.file_type().is_symlink() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "symlink metadata rejected",
+        ));
+    }
     if !metadata.is_file() || metadata.len() > max_bytes as u64 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
