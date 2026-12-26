@@ -1,4 +1,5 @@
 //! Deterministic streaming storage intelligence; retains only matched candidates.
+pub mod app_presence;
 pub mod context;
 pub mod model;
 pub mod rules;

@@ -225,6 +225,7 @@ fn explicit_anchors_bounded_reads_and_injected_presence() -> Result {
     assert!(insights::context::read_bounded_metadata_file(&home.join("../escape"), 100).is_err());
     assert!(insights::context::read_bounded_metadata_file(&path, 2).is_err());
     assert!(insights::context::read_bounded_metadata_file(&home, 100).is_err());
+    ctx.app_presence = Arc::new(NoopAppPresenceProvider);
     assert!(matches!(
         ctx.app_presence.check_app_presence(&["Example.app"]),
         AppPresence::Unknown { .. }

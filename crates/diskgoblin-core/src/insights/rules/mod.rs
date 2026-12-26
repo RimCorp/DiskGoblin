@@ -2,6 +2,7 @@
 use super::{ClassificationContext, StorageFinding};
 use crate::{DirSummary, FileEntry};
 pub mod caches;
+pub mod orphaned_apps;
 pub trait StorageRule: Send + Sync {
     fn rule_id(&self) -> &'static str;
     fn rule_version(&self) -> u32;
@@ -32,5 +33,6 @@ pub fn default_rules() -> Vec<Box<dyn StorageRule>> {
         Box::new(caches::RaspberryPiImager),
         Box::new(caches::GoogleUpdater),
         Box::new(caches::Sparkle),
+        Box::new(orphaned_apps::ClaudeCowork),
     ]
 }
