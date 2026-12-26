@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { FindingDetails, findingLocation, revealDisabledReason } from "./components/InsightsPanel";
 import BreadcrumbBar from "./components/BreadcrumbBar";
 import MountStatus, { VirtualRootBanner } from "./components/MountStatus";
 import ErrorDrawer from "./components/ErrorDrawer";
@@ -20,7 +21,7 @@ import {
 import { findAncestorChain, formatBytes } from "./lib/treemapLayout";
 import type { ImmediateChildItem } from "./lib/treemapLayout";
 import "./style.css";
-import type { DirNode, MountPolicy, ScanOptionsDto, ScanProgress, ScanReport, SizeMetric } from "./types/scan";
+import type { DirNode, MountPolicy, ScanOptionsDto, ScanProgress, ScanReport, SizeMetric, StorageFinding } from "./types/scan";
 
 /** Backend defaults mirrored from `diskgoblin-core::ScanOptions::default`. */
 const DEFAULT_TOP_N = 500;
@@ -38,6 +39,7 @@ export default function App() {
   // Preview and tests start on the synthetic fixture root; a real Tauri window
   // waits for the user to type a path or pick one.
   const [selectedItem, setSelectedItem] = useState<ImmediateChildItem | null>(null);
+  const [selectedFinding, setSelectedFinding] = useState<StorageFinding | null>(null);
   const [leftWidth, setLeftWidth] = useState(65);
   const workspace = useRef<HTMLDivElement>(null);
   const generation = useRef(0);
@@ -105,7 +107,7 @@ export default function App() {
           min_size_bytes: config.min_size_bytes ?? 0,
           threads: config.threads ?? DEFAULT_THREADS,
         });
-        if (!disposed && generation.current === currentGeneration) { setReport(result); setZoomChain([]); }
+        if (!disposed && generation.current === currentGeneration) { setReport(result); setZoomChain([]); setTopTab("directories"); }
       } catch (error) {
         if (!disposed) setNotice(errorMessage(error));
       } finally {
@@ -121,6 +123,7 @@ export default function App() {
 
   const zoomTo = (node: DirNode) => {
     setSelectedItem(null);
+    setSelectedFinding(null);
     if (!report) {
       return;
     }
@@ -151,6 +154,7 @@ export default function App() {
     const currentGeneration = ++generation.current;
     setReport(null);
     setSelectedItem(null);
+    setSelectedFinding(null);
     setZoomChain([]);
     setScanning(true);
     setNotice(null);
@@ -197,6 +201,24 @@ export default function App() {
     try { await revealPath(selectedPath); setNotice(null); }
     catch (error) { setNotice(`Reveal failed: ${errorMessage(error)}`); }
   };
+  const selectItem = (item: ImmediateChildItem) => {
+    setSelectedItem(item);
+    setSelectedFinding(item.isAggregate ? null : report?.insights?.find(f => f.path === item.path) ?? null);
+  };
+  const selectFinding = (finding: StorageFinding | null) => { setSelectedFinding(finding); setSelectedItem(null); };
+  const location = selectedFinding ? findingLocation(report, selectedFinding) : [];
+  const locateFinding = () => {
+    if (!selectedFinding || !location.length) return;
+    setZoomChain(location);
+    const node = location[location.length - 1];
+    const sizes = selectedFinding.measured_size ?? node.summary;
+    setSelectedItem({ id: selectedFinding.path, path: selectedFinding.path, name: selectedFinding.path.split("/").pop() ?? selectedFinding.title,
+      kind: selectedFinding.granularity === "file" ? "file" : "directory", isAggregate: false,
+      allocated_size: sizes.allocated_size, apparent_size: sizes.apparent_size, bytes: metric === "allocated" ? sizes.allocated_size : sizes.apparent_size, percentage: 0,
+      node: selectedFinding.granularity === "file" ? undefined : node });
+  };
+  const revealTarget = selectedFinding?.path ?? selectedItem?.path;
+  const revealReason = revealDisabledReason(report, revealTarget, selectedItem?.isAggregate);
   const selectedBytes = selectedItem ? metric === "apparent" ? selectedItem.apparent_size : selectedItem.allocated_size : 0;
   return <main>
     <ScanToolbar path={path} onPathChange={setPath} metric={metric} onMetricChange={setMetric}
@@ -208,7 +230,7 @@ export default function App() {
       <section className="panel map-panel" style={{ flexBasis: `${leftWidth}%` }}>
         {report && <BreadcrumbBar ancestors={ancestors} metric={metric} onNavigate={zoomTo} />}
         <TreemapView rootNode={zoomRoot} metric={metric} onZoom={zoomTo} directFiles={report?.top_files}
-          selectedId={selectedItem?.id} onSelect={rect => { if (rect.item) setSelectedItem(rect.item); }} />
+          selectedId={selectedItem?.id} onSelect={rect => { if (rect.item) selectItem(rect.item); }} />
       </section>
       <div role="separator" aria-orientation="vertical" aria-label="Resize workspace panels" tabIndex={0}
         aria-valuemin={40} aria-valuemax={80} aria-valuenow={Math.round(leftWidth)} className="divider"
@@ -219,15 +241,19 @@ export default function App() {
           setLeftWidth(Math.min(80, Math.max(40, (event.clientX - bounds.left) / bounds.width * 100)));
         }} onPointerUp={event => event.currentTarget.releasePointerCapture(event.pointerId)} />
       <TopItemsPanel report={report} viewedFolder={zoomRoot} metric={metric} tab={topTab} onTabChange={setTopTab}
-        selectedId={selectedItem?.id} onSelectItem={setSelectedItem} onOpenDirectory={zoomTo} />
+        selectedId={selectedItem?.id} selectedFinding={selectedFinding} onSelectFinding={selectFinding} onSelectItem={selectItem} onOpenDirectory={zoomTo} />
     </div>
     <section className="panel inspector" aria-label="Selected item inspector">
+      {selectedFinding ? <>
+        <FindingDetails finding={selectedFinding} metric={metric} />
+        <div className="inspector-actions"><button disabled={!location.length} title={location.length ? "Show this path in the loaded tree" : "Path is outside loaded tree depth or excluded from this view."} onClick={locateFinding}>Locate in Treemap</button>
+        {!location.length && <small>Path is outside loaded tree depth or excluded from this view.</small>}</div>
+      </> : <>
       <ItemIcon file={selectedItem?.kind === "file"} />
-      <div className="inspector-label">{selectedItem ? <><strong>{selectedItem.name}</strong><div className="selected-path" title={selectedItem.path}>{selectedItem.isAggregate ? "Aggregate of multiple items; no single file path." : selectedItem.path}</div></> : <span className="muted">No item selected — click a folder or file to inspect its path and size.</span>}
-        {selectedItem && <SelectedStorageInsight report={report} selectedPath={selectedItem.isAggregate ? undefined : selectedItem.path} />}
-      </div>
+      <div className="inspector-label">{selectedItem ? <><strong>{selectedItem.name}</strong><div className="selected-path" title={selectedItem.path}>{selectedItem.isAggregate ? "Aggregate of multiple items; no single file path." : selectedItem.path}</div><span>Unclassified — no storage guidance available.</span></> : <span className="muted">No item selected — click a folder or file to inspect its path and size.</span>}</div>
       {selectedItem && <span className="inspector-size">{metric === "allocated" ? "Allocated (measured): " : "Logical size: "}{formatBytes(selectedBytes)}</span>}
-      <button disabled={!selectedItem || selectedItem.isAggregate} onClick={() => { if (selectedItem) void handleReveal(selectedItem.path); }}>Reveal in Finder</button>
+      </>}
+      <button disabled={!!revealReason} title={revealReason} onClick={() => { if (revealTarget && !revealReason) void handleReveal(revealTarget); }}>Reveal in Finder</button>
     </section>
     <footer><span><span className="readonly-dot">●</span> Read-only · {scanning ? "Scanning…" : notice ? notice.includes("cancelled") ? "Scan cancelled." : "See notice above." : report ? "Scan complete." : "Ready to scan."}</span>
       <MountStatus report={report} />

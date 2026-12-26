@@ -193,7 +193,7 @@ describe("<TopItemsPanel />", () => {
     expect(html).toContain(videos.path);
 
     const videosPercentage = relativePercent(videos.allocated_size, report.root.summary.allocated_size);
-    expect(relativePercent(videos.allocated_size, report.root.summary.allocated_size)).toBeCloseTo(58.81, 2);
+    expect(relativePercent(videos.allocated_size, report.root.summary.allocated_size)).toBeCloseTo(42.88, 2);
     expect(html).toContain(formatPercent(videosPercentage));
     expect(html).toContain(`data-percent="${videosPercentage.toFixed(1)}"`);
   });

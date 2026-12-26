@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-import type {
+import type { StorageFinding,
   MountPolicy,
   DirNode,
   DirSummary,
@@ -110,6 +110,27 @@ function dirSpec(segments: string[], apparent: number, allocated: number, fileCo
   return { segments, apparent, allocated, file_count: fileCount };
 }
 
+/** Synthetic application-shaped branches; all finding roots are disjoint. */
+function mockInsightTree(): MockDirSpec {
+  const branch = (segments: string[], apparent: number, allocated: number, partial = false): MockDirSpec => {
+    const leaf = dirSpec(segments, apparent * MIB, allocated * MIB, 1);
+    leaf.error_count = partial ? 1 : 0;
+    let node = leaf;
+    for (let depth = segments.length - 1; depth > 1; depth--) {
+      node = { ...dirSpec(segments.slice(0, depth), apparent * MIB, allocated * MIB, 1), error_count: partial ? 1 : 0, children: [node] };
+    }
+    return node;
+  };
+  return { ...dirSpec(["Library"], 2624 * MIB, 2648 * MIB, 4), error_count: 1, children: [
+    branch(["Library", "Caches", "Google", "GoogleUpdater", "crx_cache"], 64, 64),
+    { ...dirSpec(["Library", "Application Support"], 512 * MIB, 520 * MIB, 2), children: [
+      dirSpec(["Library", "Application Support", "Claude"], 256 * MIB, 264 * MIB, 1),
+      { ...dirSpec(["Library", "Application Support", "LM Studio"], 256 * MIB, 256 * MIB, 1), children: [dirSpec(["Library", "Application Support", "LM Studio", "models"], 256 * MIB, 256 * MIB, 1)] },
+    ] },
+    branch(["Library", "Developer", "Xcode", "DerivedData"], 2048, 2064, true),
+  ] };
+}
+
 /**
  * Synthetic directory tree. Child folders plus direct files sum to each parent for both
  * metrics so the treemap, breadcrumb and table numbers stay consistent.
@@ -117,10 +138,10 @@ function dirSpec(segments: string[], apparent: number, allocated: number, fileCo
 function mockTreeSpec(): MockDirSpec {
   return {
     segments: [],
-    apparent: 6992 * MIB,
-    allocated: 7128 * MIB,
-    file_count: 192,
-    error_count: 2,
+    apparent: 9616 * MIB,
+    allocated: 9776 * MIB,
+    file_count: 196,
+    error_count: 3,
     children: [
       { ...dirSpec(["Videos"], 4096 * MIB, 4192 * MIB, 3), error_count: 1, children: [dirSpec(["Videos", "Clips"], 256 * MIB, 256 * MIB, 1)] },
       { ...dirSpec(["Projects"], 2048 * MIB, 2064 * MIB, 3), children: [dirSpec(["Projects", "Sources"], 128 * MIB, 128 * MIB, 1)] },
@@ -135,6 +156,7 @@ function mockTreeSpec(): MockDirSpec {
         ...dirSpec(["Archive"], 64 * MIB, 64 * MIB, 1),
         error_count: 1,
       },
+      mockInsightTree(),
     ],
   };
 }
@@ -223,6 +245,7 @@ function mockTopFiles(base: string, metric: SizeMetric): FileEntry[] {
 
 function mockErrors(base: string): ScanErrorRecord[] {
   return [
+    { path: joinPath(base, "Library/Developer/Xcode/DerivedData/private"), kind: "permission_denied", message: "Synthetic unreadable build subtree" },
     {
       path: joinPath(base, "Archive/private"),
       kind: "permission_denied",
@@ -257,16 +280,21 @@ export function createMockScanReport(options: Partial<ScanOptionsDto> = {}): Sca
     top_directories: mockTopDirectories(root, metric).slice(0, topN),
     top_files: mockTopFiles(base, metric).slice(0, topN),
     errors: mockErrors(base),
-    insights: [{
-      id: "preview-cache:1", rule_id: "preview.cache", rule_version: 1,
-      category: "regenerable_cache", confidence: "high", reclaimability: "likely_regenerable", granularity: "directory",
-      path: joinPath(base, "Archive"), title: "Synthetic cache example", owner: "Preview",
-      explanation: "Synthetic preview of storage classification metadata.",
-      measured_size: null,
-      size_note: "Measured allocated bytes. macOS may release less than this if the data is shared with a copy-on-write clone or an APFS snapshot, or if part of it is already counted as purgeable.",
-      evidence: [{ label: "Synthetic fixture", detail: "Preview only" }],
-      guidance: { recommendation: "Review cache contents when the app is idle.", consequences: "Cached data may need downloading again.", caveats: [] },
-    }],
+    insights: [
+      { category: "regenerable_cache", confidence: "high", reclaimability: "likely_regenerable", path: "Library/Caches/Google/GoogleUpdater/crx_cache", title: "GoogleUpdater extension cache", owner: "GoogleUpdater", explanation: "Downloaded extension packages stored by GoogleUpdater.", consequences: "Packages may need downloading again.", allocated: 64, apparent: 64 },
+      { category: "potential_orphaned_app_data", confidence: "medium", reclaimability: "conditional_manual_review", path: "Library/Application Support/Claude", title: "Potential orphaned Claude app data", owner: "Claude", explanation: "The synthetic app-presence probe did not find the owning app in searched locations.", consequences: "Removing app support data can lose local sessions and settings.", allocated: 264, apparent: 256 },
+      { category: "developer_environment", confidence: "unknown", reclaimability: "conditional_manual_review", path: "Library/Developer/Xcode/DerivedData", title: "Xcode build environment", owner: "Xcode", explanation: "Generated build products and indexes; one subtree was unreadable.", consequences: "Projects may need rebuilding and reindexing.", allocated: 2064, apparent: 2048 },
+      { category: "downloaded_ai_model", confidence: "low", reclaimability: "shared_or_uncertain", path: "Library/Application Support/LM Studio/models", title: "Downloaded model store", owner: "LM Studio", explanation: "Synthetic model store with uncertain shared-file ownership.", consequences: "Models may be unavailable offline until downloaded again.", allocated: 256, apparent: 256 },
+    ].map((f, index) => ({
+      id: `preview:${index}`, rule_id: `preview.${index}`, rule_version: 1,
+      category: f.category as StorageFinding["category"], confidence: f.confidence as StorageFinding["confidence"], reclaimability: f.reclaimability as StorageFinding["reclaimability"], granularity: "directory" as const,
+      path: joinPath(base, f.path), title: f.title, owner: f.owner,
+      explanation: `${f.explanation} Synthetic preview only.`,
+      measured_size: { allocated_size: f.allocated * MIB, apparent_size: f.apparent * MIB, file_count: 1, has_scan_errors: index === 2 },
+      size_note: index === 3 ? "Shared blobs may be referenced by multiple models. Measured bytes do not predict released space." : "Measured allocated bytes. macOS may release less than this if the data is shared with a copy-on-write clone or an APFS snapshot, or if part of it is already counted as purgeable.",
+      evidence: [{ label: "Synthetic fixture", detail: "Preview only; no application presence inferred" }],
+      guidance: { recommendation: "Review storage settings in the owning application.", consequences: f.consequences, caveats: ["Confirm ownership and preserve needed local data."], manual_workflow: "Open the owning application's documented storage settings." },
+    })),
     excluded_mounts: [],
     mount_discovery: { status: "unavailable", message: "Synthetic preview; mount discovery not performed.", root_mount: null },
   };
