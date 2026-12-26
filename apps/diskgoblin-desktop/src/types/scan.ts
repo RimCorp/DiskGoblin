@@ -56,6 +56,7 @@ export interface ScanReport {
   top_directories: DirSummary[];
   top_files: FileEntry[];
   errors: ScanErrorRecord[];
+  insights?: StorageFinding[];
   excluded_mounts?: ExcludedMountRecord[];
   mount_discovery?: MountDiscoverySummary;
 }
@@ -87,4 +88,18 @@ export interface MountDiscoverySummary {
   status: "available" | "unavailable";
   message: string | null;
   root_mount: RootMountInfo | null;
+}
+
+export type FindingCategory = "regenerable_cache" | "staged_update" | "potential_orphaned_app_data" | "optional_app_data" | "developer_environment" | "downloaded_ai_model" | "protected_or_app_dependency";
+export type FindingConfidence = "high" | "medium" | "low" | "unknown";
+export type ReclaimabilityKind = "likely_regenerable" | "conditional_manual_review" | "shared_or_uncertain" | "do_not_assume_reclaimable";
+export type MatchGranularity = "file" | "directory" | "bundle";
+export interface MeasuredSize { allocated_size: number; apparent_size: number; file_count: number; has_scan_errors: boolean }
+export interface FindingEvidence { label: string; detail: string }
+export interface ActionGuidance { recommendation: string; consequences: string; caveats: string[]; manual_workflow?: string | null }
+export interface StorageFinding {
+  id: string; rule_id: string; rule_version: number;
+  category: FindingCategory; confidence: FindingConfidence; reclaimability: ReclaimabilityKind; granularity: MatchGranularity;
+  path: string; title: string; owner?: string | null; explanation: string;
+  measured_size?: MeasuredSize | null; size_note: string; evidence: FindingEvidence[]; guidance: ActionGuidance;
 }

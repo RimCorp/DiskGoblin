@@ -29,6 +29,8 @@ pub use format::{
     format_bytes, format_percentage, render_ascii_bar, report_to_json_pretty,
     report_to_json_writer, UnitSystem, REPORT_SCHEMA_VERSION,
 };
+pub mod insights;
+pub use insights::*;
 pub use model::{DirNode, DirSummary, FileEntry, ScanReport};
 pub use mounts::*;
 pub use platform::{extract_metadata, EntryKind, FileId, RawMetadata};
@@ -61,6 +63,23 @@ pub fn scan_directory_with_mounts(
     progress: &dyn ProgressSink,
     mount_provider: &dyn MountProvider,
 ) -> Result<ScanReport, FatalScanError> {
+    scan_directory_with_providers(
+        options,
+        cancel,
+        progress,
+        mount_provider,
+        std::sync::Arc::new(NoopAppPresenceProvider),
+    )
+}
+
+/// Scan with injectable, read-only mount discovery and application presence.
+pub fn scan_directory_with_providers(
+    options: &ScanOptions,
+    cancel: &CancelToken,
+    progress: &dyn ProgressSink,
+    mount_provider: &dyn MountProvider,
+    app_presence: std::sync::Arc<dyn AppPresenceProvider>,
+) -> Result<ScanReport, FatalScanError> {
     if cancel.is_cancelled() {
         return Err(FatalScanError::Cancelled);
     }
@@ -86,7 +105,7 @@ pub fn scan_directory_with_mounts(
             },
         ),
     };
-    aggregator::scan(options, cancel, progress, &table, summary)
+    aggregator::scan(options, cancel, progress, &table, summary, app_presence)
 }
 
 #[cfg(test)]

@@ -91,8 +91,19 @@ pub(crate) fn scan(
     sink: &dyn ProgressSink,
     mounts: &crate::MountTable,
     mount_discovery: crate::MountDiscoverySummary,
+    app_presence: std::sync::Arc<dyn crate::AppPresenceProvider>,
 ) -> Result<ScanReport, FatalScanError> {
     let started = Instant::now();
+    let mut context = crate::ClassificationContext::new(options.root_path.clone());
+    context.app_presence = app_presence;
+    let mut insights = crate::InsightCollector::new(
+        context,
+        crate::RuleRegistry::default(),
+        !mount_discovery
+            .root_mount
+            .as_ref()
+            .is_some_and(|m| m.is_virtual_view),
+    );
     let mut stack: Vec<DirNode> = Vec::new();
     let mut root = empty_node(options.root_path.clone(), 0);
     let mut hardlinks = HashSet::new();
@@ -153,6 +164,7 @@ pub(crate) fn scan(
                                 allocated_size: raw.allocated_size,
                                 is_deduplicated_hardlink: deduplicated,
                             };
+                            insights.evaluate_file(&file);
                             if !file.is_deduplicated_hardlink {
                                 offer(
                                     &mut files,
@@ -183,6 +195,7 @@ pub(crate) fn scan(
             TraversalEvent::DirectoryFinished(dir) => {
                 if let Some(mut node) = stack.pop() {
                     node.summary.error_count += dir.direct_error_count;
+                    insights.evaluate_dir(&node.summary);
                     node.children.sort_by(|a, b| {
                         let size = |node: &DirNode| {
                             options
@@ -232,6 +245,7 @@ pub(crate) fn scan(
     excluded_mounts.sort_by(|a, b| a.path.cmp(&b.path));
     let report = ScanReport {
         schema_version: 1,
+        insights: insights.finalize(options.size_metric),
         root_path: options.root_path.clone(),
         size_metric: options.size_metric,
         duration_ms: elapsed_ms(started),

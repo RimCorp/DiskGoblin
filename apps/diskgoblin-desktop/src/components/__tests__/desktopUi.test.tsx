@@ -3,7 +3,7 @@ import { isValidElement } from "react";
 import type { ComponentProps, ReactNode, ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import App from "../../App";
+import App, { SelectedStorageInsight } from "../../App";
 import ErrorDrawer, { describeErrorKind } from "../ErrorDrawer";
 import ScanToolbar, { describeProgress, formatCount } from "../ScanToolbar";
 import TopItemsPanel, {
@@ -633,5 +633,37 @@ describe("mount scope", () => {
     delete report.excluded_mounts;
     expect(render(<MountStatus report={report} />)).toContain("scope unverified");
     expect(render(<VirtualRootBanner report={report} />)).toBe("");
+  });
+});
+
+
+describe("selected storage insight inspector", () => {
+  it("renders matching metadata and measured size caveat from transport data", () => {
+    const report = JSON.parse(JSON.stringify(createMockScanReport()));
+    const finding = report.insights[0];
+    const html = render(<SelectedStorageInsight report={report} selectedPath={finding.path} />);
+    for (const text of [finding.category, finding.confidence, finding.explanation, finding.guidance.recommendation, finding.guidance.consequences, finding.size_note]) {
+      expect(html).toContain(text);
+    }
+    finding.measured_size = { allocated_size: 4, apparent_size: 9, file_count: 1, has_scan_errors: true };
+    expect(render(<SelectedStorageInsight report={report} selectedPath={finding.path} />)).toContain("lower bound");
+  });
+  it("shows neutral unclassified metadata for other paths, aggregates and legacy reports", () => {
+    const report = createMockScanReport();
+    for (const selectedPath of ["/unmatched", undefined, `${report.insights![0].path}/child`]) {
+      const html = render(<SelectedStorageInsight report={report} selectedPath={selectedPath} />);
+      expect(html).toContain("Unclassified");
+      expect(html).not.toContain("Recommendation:");
+    }
+    delete report.insights;
+    expect(render(<SelectedStorageInsight report={report} selectedPath="/anything" />)).toContain("Unclassified");
+  });
+  it("handles all frozen categories without per-app presentation code", () => {
+    const report = createMockScanReport();
+    const categories = ["regenerable_cache", "staged_update", "potential_orphaned_app_data", "optional_app_data", "developer_environment", "downloaded_ai_model", "protected_or_app_dependency"] as const;
+    for (const category of categories) {
+      report.insights![0].category = category;
+      expect(render(<SelectedStorageInsight report={report} selectedPath={report.insights![0].path} />)).toContain(category);
+    }
   });
 });

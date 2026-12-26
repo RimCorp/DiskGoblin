@@ -30,6 +30,8 @@ pub struct DirNode {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ScanReport {
+    #[serde(default)]
+    pub insights: Vec<crate::StorageFinding>,
     pub schema_version: u32,
     pub root_path: PathBuf,
     pub size_metric: SizeMetric,

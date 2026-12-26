@@ -223,8 +223,10 @@ export default function App() {
     </div>
     <section className="panel inspector" aria-label="Selected item inspector">
       <ItemIcon file={selectedItem?.kind === "file"} />
-      <div className="inspector-label">{selectedItem ? <><strong>{selectedItem.name}</strong><div className="selected-path" title={selectedItem.path}>{selectedItem.isAggregate ? "Aggregate of multiple items; no single file path." : selectedItem.path}</div></> : <span className="muted">No item selected — click a folder or file to inspect its path and size.</span>}</div>
-      {selectedItem && <span className="inspector-size">{formatBytes(selectedBytes)}</span>}
+      <div className="inspector-label">{selectedItem ? <><strong>{selectedItem.name}</strong><div className="selected-path" title={selectedItem.path}>{selectedItem.isAggregate ? "Aggregate of multiple items; no single file path." : selectedItem.path}</div></> : <span className="muted">No item selected — click a folder or file to inspect its path and size.</span>}
+        {selectedItem && <SelectedStorageInsight report={report} selectedPath={selectedItem.isAggregate ? undefined : selectedItem.path} />}
+      </div>
+      {selectedItem && <span className="inspector-size">{metric === "allocated" ? "Allocated (measured): " : "Logical size: "}{formatBytes(selectedBytes)}</span>}
       <button disabled={!selectedItem || selectedItem.isAggregate} onClick={() => { if (selectedItem) void handleReveal(selectedItem.path); }}>Reveal in Finder</button>
     </section>
     <footer><span><span className="readonly-dot">●</span> Read-only · {scanning ? "Scanning…" : notice ? notice.includes("cancelled") ? "Scan cancelled." : "See notice above." : report ? "Scan complete." : "Ready to scan."}</span>
@@ -232,4 +234,19 @@ export default function App() {
       <ErrorDrawer errors={report?.errors ?? []} expanded={errorsExpanded} onToggle={() => setErrorsExpanded(open => !open)} />
     </footer>
   </main>;
+}
+
+/** Generic metadata for an exact selected path; unmatched items carry no advice. */
+export function SelectedStorageInsight({ report, selectedPath }: { report: ScanReport | null; selectedPath?: string }) {
+  const selectedFinding = report?.insights?.find(finding => finding.path === selectedPath);
+  return <div aria-label="Storage classification">{selectedFinding ? <>
+        <strong>{selectedFinding.title}</strong>
+        <p>Category: {selectedFinding.category} · Confidence: {selectedFinding.confidence}</p>
+        <p>{selectedFinding.explanation}</p>
+        <p>Recommendation: {selectedFinding.guidance.recommendation}</p>
+        <p>Consequences: {selectedFinding.guidance.consequences}</p>
+        <p>{selectedFinding.size_note}</p>
+        {selectedFinding.measured_size?.has_scan_errors && <p>Scan errors: measured sizes are a lower bound.</p>}
+        {selectedFinding.guidance.caveats.map((caveat, index) => <p key={index}>{caveat}</p>)}
+      </> : <span>Unclassified — no storage guidance available.</span>}</div>;
 }

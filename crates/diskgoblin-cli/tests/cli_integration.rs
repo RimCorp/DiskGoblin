@@ -150,8 +150,8 @@ fn default_human_output_lists_nested_fixture_contents() {
         "missing summary counters in:\n{stdout}"
     );
     assert!(stdout.contains("Errors: 0 inaccessible paths"));
-    assert!(stdout.contains("Top Directories (Allocated)"));
-    assert!(stdout.contains("Top Files (Allocated)"));
+    assert!(stdout.contains("Top Directories (Allocated (measured))"));
+    assert!(stdout.contains("Top Files (Allocated (measured))"));
 
     for directory in ["alpha", "alpha/nested", "beta", "empty"] {
         let expected = fixture.path().join(directory).display().to_string();
@@ -257,9 +257,12 @@ fn apparent_size_selects_logical_bytes_and_ordering() {
         .assert()
         .code(0);
     let stdout = stdout_of(assert.get_output());
-    assert!(stdout.contains("Top Directories (Apparent)"), "{stdout}");
-    assert!(stdout.contains("Top Files (Apparent)"), "{stdout}");
-    assert!(stdout.contains("Apparent: 7.0 KiB"), "{stdout}");
+    assert!(
+        stdout.contains("Top Directories (Logical size)"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("Top Files (Logical size)"), "{stdout}");
+    assert!(stdout.contains("Logical size: 7.0 KiB"), "{stdout}");
 }
 
 #[test]
@@ -271,7 +274,7 @@ fn si_units_render_decimal_labels() {
         .assert()
         .code(0);
     let stdout = stdout_of(assert.get_output());
-    assert!(stdout.contains("Apparent: 7.2 KB"), "{stdout}");
+    assert!(stdout.contains("Logical size: 7.2 KB"), "{stdout}");
     assert!(
         !stdout.contains("KiB"),
         "SI runs must not print IEC units:\n{stdout}"
@@ -479,4 +482,49 @@ fn include_virtual_mounts_flag_accepts_ordinary_devicefs_named_directory() {
     }
     let output = diskgoblin().arg("--help").output().unwrap();
     assert!(stdout_of(&output).contains("--include-virtual-mounts"));
+}
+
+#[test]
+fn storage_insights_human_and_json_are_generic_and_measured() {
+    let fixture = FixtureBuilder::new()
+        .add_file("Library/Caches/Raspberry Pi/Imager/lastdownload.cache", 100)
+        .build()
+        .unwrap();
+    let output = diskgoblin()
+        .arg(fixture.path())
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let text = stdout_of(&output);
+    for expected in [
+        "Storage Insights",
+        "Raspberry Pi Imager",
+        "RegenerableCache",
+        "High",
+        "Allocated (measured)",
+        "Recommendation:",
+        "Consequences:",
+        diskgoblin_core::MEASURED_BYTES_CAVEAT,
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+    let output = diskgoblin()
+        .arg(fixture.path())
+        .arg("--json")
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let report = parse_json_report(&output);
+    assert_eq!(report.schema_version, 1);
+    assert_eq!(report.insights.len(), 1);
+    assert_eq!(
+        report.insights[0]
+            .measured_size
+            .as_ref()
+            .unwrap()
+            .apparent_size,
+        100
+    );
 }

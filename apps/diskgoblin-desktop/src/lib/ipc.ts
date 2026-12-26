@@ -257,6 +257,16 @@ export function createMockScanReport(options: Partial<ScanOptionsDto> = {}): Sca
     top_directories: mockTopDirectories(root, metric).slice(0, topN),
     top_files: mockTopFiles(base, metric).slice(0, topN),
     errors: mockErrors(base),
+    insights: [{
+      id: "preview-cache:1", rule_id: "preview.cache", rule_version: 1,
+      category: "regenerable_cache", confidence: "high", reclaimability: "likely_regenerable", granularity: "directory",
+      path: joinPath(base, "Archive"), title: "Synthetic cache example", owner: "Preview",
+      explanation: "Synthetic preview of storage classification metadata.",
+      measured_size: null,
+      size_note: "Measured allocated bytes. macOS may release less than this if the data is shared with a copy-on-write clone or an APFS snapshot, or if part of it is already counted as purgeable.",
+      evidence: [{ label: "Synthetic fixture", detail: "Preview only" }],
+      guidance: { recommendation: "Review cache contents when the app is idle.", consequences: "Cached data may need downloading again.", caveats: [] },
+    }],
     excluded_mounts: [],
     mount_discovery: { status: "unavailable", message: "Synthetic preview; mount discovery not performed.", root_mount: null },
   };
