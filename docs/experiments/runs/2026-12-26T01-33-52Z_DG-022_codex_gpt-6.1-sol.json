@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "run_id": "2026-12-26T01-33-52Z_DG-022_codex_gpt-6.1-sol",
+  "issue_id": "DG-022",
+  "milestone": "M5",
+  "starting_commit_sha": "a828d6ff645eee97874a1a1cb8cdd09fbdca8d58",
+  "final_commit_sha": "78b573e",
+  "agents_md_sha256": "c591aa5be7ae92fd48ada4b9c3cdcb947987c26d619787928539d4948b52d168",
+  "issue_spec_sha256": "b53cf00d9a763876c2789f9c75fa51ca15901aa0a9bee4b75ade74d81de7d478",
+  "harness": {
+    "name": "codex",
+    "version": "0.166.0",
+    "sandbox_mode": "workspace-write"
+  },
+  "model": {
+    "provider": "openai",
+    "model_id": "gpt-6.1-sol",
+    "billing_mode": "subscription"
+  },
+  "timing": {
+    "started_at": "2026-12-26T01:33:52Z",
+    "completed_at": "2026-12-26T13:13:55Z",
+    "wall_clock_seconds": 363,
+    "rate_limit_pause_seconds": 0,
+    "active_execution_seconds": 363
+  },
+  "usage": {
+    "input_tokens": 104093,
+    "cached_input_tokens": 0,
+    "output_tokens": 0,
+    "reasoning_tokens": 0,
+    "measured_api_cost_usd": 0.0,
+    "imputed_list_cost_usd": 0.0,
+    "rate_limit_events": 0
+  },
+  "execution_metrics": {
+    "tool_calls_total": 0,
+    "tool_call_retries": 0,
+    "compile_or_test_failures": 0,
+    "repair_attempts": 1
+  },
+  "quality_and_review": {
+    "cargo_fmt_passed": true,
+    "cargo_clippy_passed": true,
+    "cargo_test_passed": true,
+    "scope_check_passed": true,
+    "reviewer_agent_verdict": "APPROVE",
+    "reviewer_blocking_findings": 0,
+    "reviewer_non_blocking_findings": 0
+  },
+  "human_interventions": {
+    "count": 0,
+    "total_human_minutes": 0.0,
+    "categories": []
+  },
+  "outcome": {
+    "status": "accepted_first_pr",
+    "pr_number": 57
+  }
+}
