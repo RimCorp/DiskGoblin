@@ -2,6 +2,7 @@
 pub mod app_presence;
 pub mod context;
 pub mod model;
+pub mod plist;
 pub mod rules;
 use crate::{DirSummary, FileEntry, SizeMetric};
 pub use context::*;
