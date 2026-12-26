@@ -68,7 +68,7 @@ pub fn scan_directory_with_mounts(
         cancel,
         progress,
         mount_provider,
-        std::sync::Arc::new(NoopAppPresenceProvider),
+        std::sync::Arc::new(insights::app_presence::SystemAppPresenceProvider::default()),
     )
 }
 

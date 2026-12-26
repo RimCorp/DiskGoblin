@@ -67,7 +67,7 @@ impl ClassificationContext {
         Self {
             scan_root,
             user_home,
-            app_presence: Arc::new(NoopAppPresenceProvider),
+            app_presence: Arc::new(super::app_presence::SystemAppPresenceProvider::default()),
         }
     }
     pub fn with_user_home(scan_root: PathBuf, user_home: PathBuf) -> Self {

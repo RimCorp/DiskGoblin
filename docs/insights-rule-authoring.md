@@ -28,7 +28,11 @@ Use `read_bounded_metadata_file` for small, bounded optional metadata: it reject
 symlink components and nonregular files, and bounds the actual read. Concurrent
 filesystem replacement is subject to the same best-effort limitations as traversal.
 Missing metadata stays unknown. Inject application checks through
-`AppPresenceProvider`; the default reports `Unknown`, never app absence.
+`AppPresenceProvider`; the default `SystemAppPresenceProvider` probes
+`/Applications` and `$HOME/Applications` on macOS using read-only metadata.
+Unsupported or inaccessible locations produce `Unknown` rather than inferred
+absence. Tests must inject a provider or synthetic search directories;
+`NoopAppPresenceProvider` always reports `Unknown`.
 
 Populate evidence, confidence, explanation, recommendation, consequences and
 qualitative `ReclaimabilityKind` independently of byte measurements. Copy both
