@@ -1,6 +1,7 @@
 //! Versioned rule registration.
 use super::{ClassificationContext, StorageFinding};
 use crate::{DirSummary, FileEntry};
+pub mod ai_models;
 pub mod caches;
 pub mod developer;
 pub mod orphaned_apps;
@@ -36,5 +37,9 @@ pub fn default_rules() -> Vec<Box<dyn StorageRule>> {
         Box::new(caches::Sparkle),
         Box::new(orphaned_apps::ClaudeCowork),
         Box::new(developer::DeveloperStorage),
+        Box::new(ai_models::SuperwhisperModels),
+        Box::new(ai_models::OllamaModels),
+        Box::new(ai_models::LmStudioModels),
+        Box::new(ai_models::HuggingFaceHubModels),
     ]
 }
