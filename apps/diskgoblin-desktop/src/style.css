@@ -50,3 +50,25 @@ footer > span { padding-top: 5px; }
 .notice { color: #F1A497; margin: 0; }
 .tooltip { position: absolute; bottom: 8px; left: 8px; max-width: min(420px, 90%); padding: 10px 12px; background: #181C1B; border: 1px solid #3C4741; border-radius: 6px; pointer-events: none; overflow-wrap: anywhere; line-height: 1.5; font-size: 12px; }
 @media (max-width: 1120px) { .toolbar-controls { gap: 6px; } .brand { padding-right: 8px; } button { padding: 7px 9px; } .scan-summary [role="status"] { font-size: 11px; } .item-row { gap: 7px; } }
+select { font: inherit; color: inherit; background: #181C1B; border: 1px solid #3C4741; border-radius: 5px; padding: 6px; max-width: 100%; }
+select:focus-visible { outline: 2px solid #C4E878; }
+.insights-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.insights-controls label { display: flex; flex-direction: column; gap: 5px; flex: 1 1 130px; min-width: 0; color: #B5BDB7; }
+.insights-scope, .scope-notice { font-size: 12px; line-height: 1.5; }
+.finding-group h3 { font-size: 12px; margin: 12px 0 0; }
+.finding-group h3 button { width: 100%; white-space: normal; text-align: left; line-height: 1.5; }
+.finding-row { display: flex; flex-direction: column; gap: 7px; width: 100%; text-align: left; white-space: normal; border: 0; border-bottom: 1px solid #3C4741; border-radius: 0; padding: 12px 6px; background: transparent; }
+.finding-row[aria-pressed="true"] { background: #303B2B; box-shadow: inset 3px 0 #C4E878; }
+.finding-badges { display: flex; flex-wrap: wrap; gap: 5px; }
+.badge { font-size: 11px; color: #B5BDB7; background: #303735; border-radius: 4px; padding: 3px 5px; }
+.confidence-high { color: #C4E878; } .confidence-medium, .lower-bound { color: #E1BC79; }
+.confidence-low, .confidence-unknown { color: #B5BDB7; }
+.finding-path, .finding-details pre { font-family: ui-monospace, SFMono-Regular, monospace; overflow-wrap: anywhere; white-space: pre-wrap; color: #B5BDB7; }
+.inspector { flex-shrink: 0; max-height: 32vh; overflow-y: auto; align-items: flex-start; }
+.finding-details { flex: 1; min-width: 0; line-height: 1.5; }
+.finding-details > strong { font-size: 16px; }
+.finding-details h3 { font-size: 12px; margin-bottom: 4px; }
+.finding-details p { margin: 7px 0; }
+.finding-details ul { padding-left: 20px; margin: 6px 0; }
+.inspector-actions { display: flex; flex-direction: column; gap: 8px; max-width: 170px; }
+@media (max-width: 1120px) { .inspector { max-height: 30vh; gap: 10px; } .panel-heading .segmented button { padding: 6px 7px; } .inspector-size { font-size: 14px; padding: 6px; } }
